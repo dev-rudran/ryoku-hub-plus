@@ -83,4 +83,4 @@ On a Ryoku desktop with Hub support, press **Super+K → Phone**. Start sharing,
 
 `bin/run-android` builds and installs a debug build. It needs JDK 21 and the Android SDK; set `ANDROID_SERIAL` to use a phone. `bin/check` runs the app's tests and lint, and `helper/test_helper.py` tests the helper. The pairing test needs a Ryoku checkout in `RYOKU_SRC`. `bin/package-release` builds the release files.
 
-Hub+ uses the version number of the Ryoku Hub release it's based on.
+Hub+ started from Ryoku Hub 0.34.8 and numbers its own releases from there.
