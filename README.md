@@ -1,19 +1,84 @@
-# Hub+
+# Ryoku Hub+
 
-A personal build of [Ryoku Hub Companion](https://github.com/Ryoku-dev/ryoku-hub-companion) that installs beside it.
+A fork of [Ryoku Hub Companion](https://github.com/Ryoku-dev/ryoku-hub-companion), the phone app for the [Ryoku](https://github.com/Ryoku-dev/ryoku) desktop. It has its own package name, so it installs beside the original and both can stay paired with the same computer.
 
-Run `bin/install-helper` on the computer once. The wallpaper picker, card updates and RyoTunes search need it. It listens on port 47620, accepts only paired phones, and exits when idle. `bin/install-helper --remove` takes it off.
+This is an unofficial build. The original app and its design belong to the Ryoku project. Report problems with Hub+ here, not there.
 
-[Download the Android preview](https://github.com/Ryoku-dev/ryoku-hub-companion/releases) · Android 10 or later
+**[Download the APK and helper](https://github.com/dev-rudran/ryoku-hub-plus/releases/latest)** · Android 10 or later
 
-On a Ryoku desktop with Hub support, press **Super+K → Phone**. Start sharing, choose LAN or Tailscale and scan the pairing code in Hub. New pairings start with sharing, desktop control and Ryoni approvals enabled. Use **Access** to turn features off. You can also turn off clipboard sync and background alerts before scanning.
+## What Hub+ changes
 
-- Switch between **Hub**, **Ryoni** and **RyoTunes** at the top. RyoTunes is a remote for the player on your computer: search, play, queue, or download songs there with the account it's signed in to. Nothing plays on the phone.
-- Open the wallpaper on the home screen and choose **Change wallpaper** to pick any Ryogami wallpaper. Live ones are marked.
-- **Control → Mirror screen** works in both directions. For desktop to phone, turn on **Share desktop** in Super+K, then approve a display for each session. **Trackpad & keyboard** adds control. For phone to desktop, authorize Android wireless debugging once. **Mirror phone** lets this phone start the mirror.
-- **Binder** shows your system card and shares it as a PNG or GIF. Turn on **Card Binder** in Super+K → Phone → Share to scan a friend’s card into the desktop collection.
-- **Ryoni** switches to project threads, bots, tasks and GitHub issues and pull requests. **Ryoni approvals** lets you answer requests in **Review**. Turn on **Stay connected** for alerts.
+**Wallpaper picker**
+- Open the wallpaper on the home screen and tap **Change wallpaper**. A dock slides up with everything in Ryogami, still and live. Live ones carry a badge.
+- Tap one to set it. The dock stays open so you can try a few.
+- Thumbnails are kept on the phone. Only wallpapers you add, change or remove are synced again.
+
+**Binder that remembers your card**
+- Your system card and its animation open from the phone instead of being drawn and downloaded on every visit.
+- They're drawn again when you change the card's design, text or picture. Use refresh for up-to-date system stats.
+
+**RyoTunes as a remote**
+- Search, play, play next, queue and download songs on the computer.
+- It uses the account RyoTunes is signed in to on the computer, so the phone needs no login.
+- Downloads go to RyoTunes' own folder on the computer.
+- Share a YouTube song link to Hub+ to play or queue it there.
+- The home screen widget controls the computer too. It refreshes when you tap it, when the song changes while Hub+ is open, and about every 30 minutes.
+- Playback, downloads, local files and radio on the phone are gone. Use the original app if you want those.
+
+Everything else works as it does in Ryoku Hub 0.34.8.
+
+## Install
+
+1. Install `Ryoku-Hub-Plus-<version>.apk` from the [latest release](https://github.com/dev-rudran/ryoku-hub-plus/releases/latest).
+2. On the computer, press **Super+K → Phone**, start sharing and scan the pairing code in Hub+. The original app keeps its own pairing.
+3. Install the helper on the computer.
+
+### The helper
+
+Ryoku's phone service can't list wallpapers, tell when a card changed or search RyoTunes. A small helper adds that. The wallpaper picker and RyoTunes search, queue and downloads need it. The rest of the app works without it.
+
+From the release:
+
+```sh
+tar -xzf hub-plus-helper-<version>.tar.gz
+hub-plus-helper/bin/install-helper
+```
+
+Or from a clone:
+
+```sh
+git clone https://github.com/dev-rudran/ryoku-hub-plus
+ryoku-hub-plus/bin/install-helper
+```
+
+Run it as your normal user, without `sudo`. To remove it, run `bin/install-helper --remove`.
+
+It doesn't change Ryoku or get in the way of its updates:
+
+- It adds three files of its own: `~/.local/bin/hubplus-helper`, and `hubplus.socket` and `hubplus.service` in `~/.config/systemd/user`.
+- systemd starts it when the phone asks for something. It stops after about 45 seconds without a request.
+- It reads Ryoku's pairing record and never writes to it. Only paired phones get an answer, over the same pinned certificate, and only while the desktop is unlocked.
+- The switches in **Super+K → Phone** apply to it as well.
+- It listens on TCP port 47620 and refuses addresses outside your LAN or Tailscale. If you run a firewall, allow that port from your phone.
+
+It needs Python 3.10 or later, which Ryoku already uses.
+
+## Running both apps
+
+Turn on **Stay connected** and clipboard sync in only one of them, or you'll get every alert twice. Screen mirroring works in one app at a time. When you send a file from the computer, choose which app gets it; Hub+ shows up as `<phone> (Hub+)`.
+
+## The rest of the app
+
+On a Ryoku desktop with Hub support, press **Super+K → Phone**. Start sharing, choose LAN or Tailscale and scan the pairing code. New pairings start with sharing, desktop control and Ryoni approvals enabled. Use **Access** to turn features off.
+
+- **Control → Mirror screen** works in both directions. For desktop to phone, turn on **Share desktop** in Super+K, then approve a display for each session. **Trackpad & keyboard** adds control. For phone to desktop, authorize Android wireless debugging once.
+- **Binder** shares your system card as a PNG or GIF. Turn on **Card Binder** in Super+K → Phone → Share to scan a friend’s card into the desktop collection.
+- **Ryoni** has project threads, bots, tasks and GitHub issues and pull requests. **Ryoni approvals** lets you answer requests in **Review**. Turn on **Stay connected** for alerts.
 - **Kit** runs downloads on the PC. With **Files** and **Downloads** enabled, save the result on this phone or open an APK in Android’s installer.
-- **Settings → About** checks for signed updates from GitHub or a paired computer.
+- **Settings → About → GitHub** checks this repository for a newer Hub+.
 
-For development, run `bin/run-android` with JDK 21 and the Android SDK. `bin/check` runs tests and lint. The pairing test uses a neighbouring Ryoku checkout or `RYOKU_SRC`.
+## Development
+
+`bin/run-android` builds and installs a debug build. It needs JDK 21 and the Android SDK; set `ANDROID_SERIAL` to use a phone. `bin/check` runs the app's tests and lint, and `helper/test_helper.py` tests the helper. The pairing test needs a Ryoku checkout in `RYOKU_SRC`. `bin/package-release` builds the release files.
+
+Hub+ uses the version number of the Ryoku Hub release it's based on.

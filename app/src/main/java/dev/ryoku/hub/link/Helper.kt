@@ -15,4 +15,4 @@ internal suspend fun <T> LinkClient.onHelper(peer: Peer, block: suspend Bridge.(
     }
 }
 
-internal const val HELPER_MISSING = "Hub+ helper isn’t running on this computer. Run bin/install-helper there."
+internal const val HELPER_MISSING = "Install the Hub+ helper on this computer first. The Hub+ page on GitHub shows how."

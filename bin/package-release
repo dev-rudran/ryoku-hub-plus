@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Build the files attached to a GitHub release into build/release.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source bin/android-env
+version="$(sed -n 's/.*versionName = "\(.*\)"/\1/p' app/build.gradle.kts)"
+out=build/release
+rm -rf "$out" && mkdir -p "$out"
+./gradlew :app:assembleRelease
+if [[ ! -f app/build/outputs/apk/release/app-release.apk ]]; then
+    echo "No signed APK. Set releaseSigning in local.properties." >&2
+    exit 1
+fi
+cp app/build/outputs/apk/release/app-release.apk "$out/Ryoku-Hub-Plus-$version.apk"
+tar -czf "$out/hub-plus-helper-$version.tar.gz" --owner=0 --group=0 --transform "s,^,hub-plus-helper/," \
+    bin/install-helper helper/hubplus-helper helper/hubplus.socket helper/hubplus.service
+(cd "$out" && sha256sum -- *.apk *.tar.gz >SHA256SUMS)
+ls -l "$out"

@@ -1,8 +1,15 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     kotlin("android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+// The release key stays outside the repository. Without it, release builds are unsigned.
+val signing = rootProject.file("local.properties").takeIf { it.exists() }?.let { file ->
+    Properties().apply { file.inputStream().use { load(it) } }.getProperty("releaseSigning")
+}?.let(::File)?.takeIf { it.exists() }?.let { file -> Properties().apply { file.inputStream().use { load(it) } } }
 
 android {
     namespace = "dev.ryoku.hub"
@@ -23,6 +30,12 @@ android {
         compose = true
         aidl = true
     }
+    if (signing != null) signingConfigs.create("release") {
+        storeFile = File(signing.getProperty("store"))
+        storePassword = signing.getProperty("password")
+        keyAlias = signing.getProperty("alias")
+        keyPassword = signing.getProperty("password")
+    }
     buildTypes.create("preview") {
         signingConfig = signingConfigs.getByName("debug")
         isMinifyEnabled = true
@@ -31,6 +44,7 @@ android {
         proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
     buildTypes.getByName("release") {
+        signingConfig = signingConfigs.findByName("release")
         isMinifyEnabled = true
         isShrinkResources = true
         proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

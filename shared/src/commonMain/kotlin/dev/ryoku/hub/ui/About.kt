@@ -39,7 +39,7 @@ internal fun About(s: HubState,a: Actions) {
                 }.background(Ink.copy(.84f),style.shape(if (style.style == Design.Material) 24 else style.tile)),
                     contentAlignment = Alignment.Center) { Mark(46) }
                 Spacer(Modifier.height(22.dp))
-                Text("Ryoku Hub",style = type.headlineLarge,color = Ivory)
+                Text("Ryoku Hub+",style = type.headlineLarge,color = Ivory)
                 Text("${release.version} · Build ${release.code} · ${release.channel.replaceFirstChar { it.uppercase() }}",
                     style = type.bodyMedium,color = Ivory)
             }
@@ -68,10 +68,10 @@ internal fun About(s: HubState,a: Actions) {
                 release.checked && release.github -> "You have the latest Android preview."
                 release.checked -> "The APK on $source is the same version or older."
                 release.offer != null -> "${fileSize(release.bytes)} on $source. Hub checks the app ID, signing key and version."
-                release.github -> "Check Ryoku-dev/ryoku-hub-companion for a newer APK. Hub only contacts GitHub when you ask."
+                release.github -> "Check dev-rudran/ryoku-hub-plus for a newer APK. Hub only contacts GitHub when you ask."
                 source == null -> "Hub checks the paired desktop for new builds."
                 connected == null -> "Reconnect to check for a new version."
-                else -> "In Super + K → Phone → Tools, enable App updates and select a Ryoku Hub APK. Hub checks automatically while connected."
+                else -> "In Super + K → Phone → Tools, enable App updates and select a Hub+ APK. Hub checks automatically while connected."
             }
             Item(if (release.checked) icons.CheckCircle else icons.SystemUpdate,title,detail)
             if (release.loading) LinearProgressIndicator(Modifier.fillMaxWidth())

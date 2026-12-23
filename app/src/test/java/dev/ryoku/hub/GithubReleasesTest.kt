@@ -15,7 +15,7 @@ class GithubReleasesTest {
         .put("draft", false)
         .put("prerelease", true)
         .put("assets", JSONArray().put(JSONObject()
-            .put("name", "Ryoku-Hub-$version.apk")
+            .put("name", "Ryoku-Hub-Plus-$version.apk")
             .put("digest", "sha256:$hash")
             .put("size", 24)
             .put("state", "uploaded")
@@ -26,8 +26,8 @@ class GithubReleasesTest {
 
     @Test fun newerNumericTagsIncludePublicPreviewsAndIgnoreDrafts() {
         val next = choose(release("0.5.10"), release("0.5.2"), release("1.0.0").put("draft", true))
-        assertEquals(OfferedBuild("Ryoku-Hub-0.5.10.apk", hash, 24), next)
-        assertEquals("Ryoku-Hub-1.0.0.apk", choose(release("0.10.0"), release("1.0.0"))?.name)
+        assertEquals(OfferedBuild("Ryoku-Hub-Plus-0.5.10.apk", hash, 24), next)
+        assertEquals("Ryoku-Hub-Plus-1.0.0.apk", choose(release("0.10.0"), release("1.0.0"))?.name)
         assertNull(choose(release("0.5.0"), release("0.4.1")))
         assertNull(choose())
     }
@@ -37,7 +37,7 @@ class GithubReleasesTest {
             assertNull(choose(release(it)))
         }
         assertNull(choose(release("1.0.0").put("tag_name", "1.0.0")))
-        assertNull(choose(release("1.0.0") { put("name", "Ryoku-Hub-2.0.0.apk") }))
+        assertNull(choose(release("1.0.0") { put("name", "Ryoku-Hub-Plus-2.0.0.apk") }))
     }
 
     @Test fun releaseMustSupplyDigestAndBoundedSize() {
@@ -56,9 +56,9 @@ class GithubReleasesTest {
 
     @Test fun onlyTheOfficialRepoSuppliesTheApk() {
         val offer = choose(release("0.6.0") { put("browser_download_url", "https://example.invalid/app.apk") })!!
-        assertEquals("https://github.com/Ryoku-dev/ryoku-hub-companion/releases/download/v0.6.0/Ryoku-Hub-0.6.0.apk",
+        assertEquals("https://github.com/dev-rudran/ryoku-hub-plus/releases/download/v0.6.0/Ryoku-Hub-Plus-0.6.0.apk",
             GithubReleases.assetUrl(offer).toString())
-        listOf("../other.apk", "Ryoku-Hub-0.6.0.apk?x", "Ryoku-Hub-0.6.0.apk/../../other").forEach {
+        listOf("../other.apk", "Ryoku-Hub-Plus-0.6.0.apk?x", "Ryoku-Hub-Plus-0.6.0.apk/../../other").forEach {
             assertThrows(IOException::class.java) { GithubReleases.assetUrl(offer.copy(name = it)) }
         }
     }

@@ -10,6 +10,9 @@ if [[ "${1:-}" == --remove ]]; then
     echo "Hub+ helper removed."
     exit
 fi
+for tool in python3 ryoku-shell ryogami; do
+    command -v "$tool" >/dev/null || { echo "Hub+ helper needs $tool. Run this on a Ryoku desktop." >&2; exit 1; }
+done
 install -Dm755 hubplus-helper "$HOME/.local/bin/hubplus-helper"
 install -Dm644 -t "$units" hubplus.socket hubplus.service
 systemctl --user daemon-reload

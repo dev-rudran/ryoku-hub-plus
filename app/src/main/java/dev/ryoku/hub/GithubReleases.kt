@@ -15,11 +15,11 @@ import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 
 internal object GithubReleases {
-    private const val repo = "Ryoku-dev/ryoku-hub-companion"
+    private const val repo = "dev-rudran/ryoku-hub-plus"
     private const val index = "https://api.github.com/repos/$repo/releases?per_page=30"
     private const val number = "(0|[1-9][0-9]{0,8})"
     private val version = Regex("$number\\.$number\\.$number")
-    private val filename = Regex("Ryoku-Hub-($version)\\.apk")
+    private val filename = Regex("Ryoku-Hub-Plus-($version)\\.apk")
 
     fun latest(): OfferedBuild? {
         val data = ByteArrayOutputStream()
@@ -56,7 +56,7 @@ internal object GithubReleases {
                 val assets = release.getJSONArray("assets")
                 for (j in 0 until assets.length()) {
                     val asset = assets.getJSONObject(j)
-                    if (asset.optString("name") != "Ryoku-Hub-$label.apk") continue
+                    if (asset.optString("name") != "Ryoku-Hub-Plus-$label.apk") continue
                     highest = candidate
                     selected = asset
                     break
@@ -71,7 +71,7 @@ internal object GithubReleases {
             if (!validOffer(offer)) invalid()
             return offer
         } catch (_: JSONException) {
-            throw LinkException("Couldn’t read Ryoku Hub releases on GitHub.")
+            throw LinkException("Couldn’t read Hub+ releases on GitHub.")
         }
     }
 
@@ -101,7 +101,7 @@ internal object GithubReleases {
                     useCaches = false
                     connectTimeout = 8000
                     readTimeout = 15000
-                    setRequestProperty("User-Agent", "Ryoku-Hub/${BuildConfig.VERSION_NAME}")
+                    setRequestProperty("User-Agent", "Ryoku-Hub-Plus/${BuildConfig.VERSION_NAME}")
                     setRequestProperty("Accept-Encoding", "identity")
                     if (bytes == null) {
                         setRequestProperty("Accept", "application/vnd.github+json")

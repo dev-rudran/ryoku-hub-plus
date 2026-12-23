@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 export TMPDIR="${HUB_TMPDIR:-/tmp}"
 tools="$PWD/tools"
-export ANDROID_HOME="${ANDROID_HOME:-$tools/android-sdk}"
-export GRADLE_USER_HOME="${GRADLE_USER_HOME:-$tools/gradle}"
+# A local tools folder wins, otherwise use the usual places.
+if [[ -z "${ANDROID_HOME:-}" && -d "$tools/android-sdk" ]]; then ANDROID_HOME="$tools/android-sdk"; fi
+export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
+if [[ -z "${GRADLE_USER_HOME:-}" && -d "$tools/gradle" ]]; then export GRADLE_USER_HOME="$tools/gradle"; fi
 if [[ -z "${JAVA_HOME:-}" && -x "$tools/jdk/bin/java" ]]; then export JAVA_HOME="$tools/jdk"; fi
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 if [[ -z "${JAVA_HOME:-}" ]] && command -v mise >/dev/null; then
