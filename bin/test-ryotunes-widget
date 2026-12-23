@@ -3,18 +3,19 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 source bin/android-env
 serial="${ANDROID_SERIAL:-emulator-5574}"
-package=dev.ryoku.hub
-component="$package/.MainActivity"
+package=dev.rudran.ryokuhub
+code=dev.ryoku.hub
+component="$package/$code.MainActivity"
 
 device_shell() { adb -s "$serial" shell "$@"; }
 
-if ! device_shell dumpsys appwidget | grep -F "$package.ryotunes.widget.RyoWidget" >/dev/null; then
+if ! device_shell dumpsys appwidget | grep -F "$package/$code.ryotunes.widget.RyoWidget" >/dev/null; then
     echo "RyoTunes widget is missing on $serial" >&2
     exit 1
 fi
 for action in LIBRARY RYOTUNES; do
     device_shell input keyevent KEYCODE_HOME
-    device_shell am start -W -n "$component" -a "$package.$action"
+    device_shell am start -W -n "$component" -a "$code.$action"
     sleep 1
     if ! device_shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep -F "$component" >/dev/null; then
         echo "Hub did not stay open after $action on $serial" >&2
@@ -26,9 +27,9 @@ done
 if device_shell run-as "$package" true 2>/dev/null &&
         ! device_shell dumpsys media_session | grep -F "package=$package" >/dev/null; then
     pid=$(device_shell pidof "$package")
-    player="$package/.ryotunes.playback.RyoPlaybackService"
+    player="$package/$code.ryotunes.playback.RyoPlaybackService"
     device_shell run-as "$package" am start-foreground-service --user "$(device_shell am get-current-user)" \
-        -n "$player" -a "$package.ryotunes.widget.Pause"
+        -n "$player" -a "$code.ryotunes.widget.Pause"
     sleep 1
     if [[ "$(device_shell pidof "$package")" != "$pid" ]] ||
             device_shell dumpsys activity services "$player" | grep -F 'isForeground=true' >/dev/null; then

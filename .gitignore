@@ -7,3 +7,6 @@ build/
 *.keystore
 local.properties
 .DS_Store
+
+# Local SDK, JDK, Gradle cache and desktop source
+/tools/

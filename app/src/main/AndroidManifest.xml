@@ -23,7 +23,7 @@
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
-    <application android:name=".ryotunes.HubApp" android:theme="@style/HubTheme" android:label="Ryoku Hub"
+    <application android:name=".ryotunes.HubApp" android:theme="@style/HubTheme" android:label="Ryoku Hub+"
         android:icon="@mipmap/launcher" android:allowBackup="false" android:dataExtractionRules="@xml/transfer_rules"
         android:usesCleartextTraffic="false" android:supportsRtl="true">
         <service android:name=".stream.PhoneCastService" android:exported="false"
@@ -66,7 +66,7 @@
             </intent-filter>
         </activity>
         <activity-alias android:name=".CopyToRyoku" android:targetActivity=".MainActivity"
-            android:label="Copy to Ryoku" android:exported="true">
+            android:label="Copy to Ryoku+" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.PROCESS_TEXT"/>
                 <category android:name="android.intent.category.DEFAULT"/>

@@ -16,7 +16,7 @@ android {
     namespace = "dev.ryoku.hub"
     compileSdk = 36
     defaultConfig {
-        applicationId = "dev.ryoku.hub"
+        applicationId = "dev.rudran.ryokuhub"
         minSdk = 29
         targetSdk = 36
         versionCode = 67

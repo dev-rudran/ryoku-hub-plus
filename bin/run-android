@@ -84,7 +84,7 @@ if $desktop; then
         magick - -gravity center -background white -extent 1280x960+280+0 "PNG24:$camera/code.png"
     echo "Scan within two minutes to pair with this computer."
 fi
-adb shell am start -S -W dev.ryoku.hub/.MainActivity
+adb shell am start -S -W dev.rudran.ryokuhub/dev.ryoku.hub.MainActivity
 if $desktop; then
     while adb get-state >/dev/null 2>&1; do sleep 2; done
 fi

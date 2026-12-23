@@ -35,7 +35,7 @@ class LinkClient(context: Context) {
         } catch (_: IOException) { }
     }
 
-    suspend fun pair(uri: String, name: String = Build.MODEL): Peer = io {
+    suspend fun pair(uri: String, name: String = "${Build.MODEL} (Hub+)"): Peer = io {
         val invite = invitation(uri)
         val desktop = store.pairing(invite)
         val body = JSONObject().put("code", invite.code).put("name", name.trim().take(40).ifBlank { "Android" })
