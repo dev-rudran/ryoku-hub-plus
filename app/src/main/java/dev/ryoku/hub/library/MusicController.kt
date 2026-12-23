@@ -27,6 +27,7 @@ internal class MusicController(
     private var downloads: Job? = null
     private var token = ""
     private var shared: String? = null
+    private var cover = "" to ""
 
     private var limited = false
 
@@ -162,7 +163,7 @@ internal class MusicController(
         player = scope.launch {
             while (isActive) {
                 try {
-                    val current = client.onDesktop(peer) { json("music/now").nowPlaying() }
+                    val current = client.onDesktop(peer) { json("music/now").nowPlaying() }?.let { withCover(peer, it) }
                     ensureActive()
                     if (owner != peer) return@launch
                     val recovered = state.playerError != null && state.error != null && state.items.isEmpty()
@@ -178,6 +179,17 @@ internal class MusicController(
                 delay(if (state.now?.playing == true) 1000L else 2500L)
             }
         }
+    }
+
+    /** RyoTunes' queue knows the cover even when the computer hasn't saved it yet. Asked once per song. */
+    private suspend fun withCover(peer: Peer, now: NowPlaying): NowPlaying {
+        if (now.art.isNotEmpty()) return now
+        val song = "${peer.id}/${now.title}/${now.artist}"
+        if (cover.first != song) cover = song to try {
+            client.onHelper(peer) { json("music/queue").songs() }
+                .firstOrNull { it.queueCurrent && it.title == now.title }?.art.orEmpty()
+        } catch (_: LinkException) { "" }
+        return now.copy(art = cover.second)
     }
 
     private fun send(peer: Peer, event: MusicEvent) {

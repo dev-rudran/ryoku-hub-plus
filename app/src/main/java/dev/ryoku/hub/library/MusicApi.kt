@@ -56,6 +56,8 @@ internal fun musicPath(shelf: Shelf, playlist: String?, offset: Int): String {
     return "music/playlist?offset=$offset&id=$playlist"
 }
 
+private fun videoCover(id: String) = if (id.isEmpty()) "" else "https://i.ytimg.com/vi/$id/mqdefault.jpg"
+
 internal fun JSONObject.library(): List<MusicItem> {
     val rows = optJSONArray("items") ?: return emptyList()
     return List(rows.length()) { i ->
@@ -63,12 +65,14 @@ internal fun JSONObject.library(): List<MusicItem> {
         val kind = row.getString("kind")
         require(kind == "playlist" || kind == "track")
         val playlist = kind == "playlist"
+        val video = row.optString("youtubeId").takeIf { !playlist && videoId.matches(it) }.orEmpty()
         MusicItem(
             row.getString("id").also { require(musicId.matches(it)) },
             row.optString("title").ifBlank { if (playlist) "Untitled playlist" else "Untitled track" },
-            row.optString("artist"), row.coverId(), row.optLong("durationMs").coerceAtLeast(0),
+            // The computer only sends covers RyoTunes already keeps there.
+            row.optString("artist"), row.coverId().ifEmpty { videoCover(video) }, row.optLong("durationMs").coerceAtLeast(0),
             playlist, row.optInt("count", -1),
-            row.optString("youtubeId").takeIf { !playlist && videoId.matches(it) }.orEmpty()
+            video
         )
     }
 }

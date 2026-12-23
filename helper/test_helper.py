@@ -2,6 +2,8 @@
 """End-to-end check of hubplus-helper against throwaway state and a fake RyoTunes."""
 import hashlib
 import http.client
+import importlib.machinery
+import importlib.util
 import json
 import os
 import pathlib
@@ -46,7 +48,9 @@ class HelperTest(unittest.TestCase):
             cls.port = probe.getsockname()[1]
         env = {**os.environ, "RYOKU_MOBILE_STATE_DIR": str(root / "mobile"), "XDG_CONFIG_HOME": str(root / "config"),
                "XDG_CACHE_HOME": str(root / "cache"), "XDG_DATA_HOME": str(root / "data"),
-               "XDG_RUNTIME_DIR": str(root / "run"), "PATH": f"{root}/bin:{os.environ['PATH']}"}
+               "XDG_RUNTIME_DIR": str(root / "run"), "PATH": f"{root}/bin:{os.environ['PATH']}",
+               # No public search in tests, which also covers falling back to RyoTunes.
+               "https_proxy": "http://127.0.0.1:9"}
         cls.proc = subprocess.Popen([HERE / "hubplus-helper", "--port", str(cls.port)], env=env)
         time.sleep(.7)
 
@@ -145,6 +149,26 @@ class HelperTest(unittest.TestCase):
         final = self.ask("card")[1]
         self.assertEqual(after["own"], final["own"])
         self.assertEqual(["0123456789abcdef"], list(final["cards"]))
+
+    def test_public_search_rows(self):
+        loader = importlib.machinery.SourceFileLoader("helper", str(HERE / "hubplus-helper"))
+        helper = importlib.util.module_from_spec(importlib.util.spec_from_loader("helper", loader))
+        loader.exec_module(helper)
+
+        def row(video, *columns):
+            return {"musicResponsiveListItemRenderer": {
+                "playlistItemData": {"videoId": video},
+                "thumbnail": {"thumbnails": [{"url": "https://yt3.googleusercontent.com/s"}, {"url": "https://yt3.googleusercontent.com/b"}]},
+                "flexColumns": [{"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": t} for t in c]}}}
+                                for c in columns]}}
+        page = helper.public_songs({"x": [
+            row("J7p4bzqLvCw", ["Blinding Lights"], ["The Weeknd", " \u2022 ", "After Hours", " \u2022 ", "3:22"], ["3.7B plays"]),
+            row("J7p4bzqLvCw", ["Again"]), row("bad", ["No"]), row("b" * 11, ["Bare"]),
+            {"nextContinuationData": {"continuation": "tok"}}]})
+        self.assertEqual([("Blinding Lights", "The Weeknd", "3:22"), ("Bare", "", "")],
+                         [(r["title"], r["artists"], r["duration"]) for r in page["items"]])
+        self.assertTrue(page["items"][0]["thumbnail"].endswith("/b"))
+        self.assertEqual("tok", page["continuation"])
 
     def test_music(self):
         page = self.ask("music/search?q=some%20song")[1]

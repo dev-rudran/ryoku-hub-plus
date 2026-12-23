@@ -92,4 +92,12 @@ class MusicApiTest {
         assertEquals("Downloading · 43%", jobs.getValue("NnC2MtBSdsg").label)
         assertTrue(jobs.getValue("NnC2MtBSdsg").active)
     }
+
+    @Test fun aSongWithoutASavedCoverUsesItsYouTubePicture() {
+        val rows = JSONObject("""{"items":[
+          {"id":"a","kind":"track","title":"One","youtubeId":"NnC2MtBSdsg"},
+          {"id":"b","kind":"track","title":"Two"}]}""").library()
+        assertEquals("https://i.ytimg.com/vi/NnC2MtBSdsg/mqdefault.jpg", rows[0].art)
+        assertEquals("", rows[1].art)
+    }
 }

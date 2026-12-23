@@ -21,6 +21,7 @@ import sys
 import threading
 import time
 import urllib.parse
+import urllib.request
 
 IDLE = 45
 HOME = pathlib.Path.home()
@@ -214,14 +215,80 @@ def songs(rows):
     return [song(row) for row in rows or [] if TRACK.fullmatch(row.get("video_id") or "")]
 
 
-def search(query, more):
+# YouTube leaves many original releases out of the signed-in search RyoTunes makes, but not out
+# of the public one. So search there first and let RyoTunes play what was chosen.
+
+PUBLIC = "https://music.youtube.com/youtubei/v1/search"
+SONGS_ONLY = "EgWKAQIIAWoKEAkQBRAKEAMQBA=="
+
+
+def each(node, key):
+    if isinstance(node, dict):
+        for name, value in node.items():
+            if name == key:
+                yield value
+            else:
+                yield from each(value, key)
+    elif isinstance(node, list):
+        for value in node:
+            yield from each(value, key)
+
+
+def public_songs(data):
+    found = {}
+    for row in each(data, "musicResponsiveListItemRenderer"):
+        video = (row.get("playlistItemData") or {}).get("videoId") or ""
+        columns = [col.get("text", {}).get("runs") or [] for col in
+                   each(row.get("flexColumns"), "musicResponsiveListItemFlexColumnRenderer")]
+        if not TRACK.fullmatch(video) or not columns or not columns[0]:
+            continue
+        # The second column reads: artists, album, length, separated by bullets.
+        details = "".join(run.get("text", "") for run in columns[1]).split(" \u2022 ") if len(columns) > 1 else []
+        length = next((part for part in reversed(details) if millis(part)), "")
+        art = [image.get("url") or "" for images in each(row.get("thumbnail"), "thumbnails") for image in images]
+        found.setdefault(video, {"video_id": video, "title": "".join(run.get("text", "") for run in columns[0]),
+                                 "artists": details[0] if details and details[0] != length else "",
+                                 "thumbnail": art[-1] if art else "", "duration": length})
+    token = next((item.get("continuation") for item in each(data, "nextContinuationData")), "")
+    return {"items": list(found.values()), "continuation": token or ""}
+
+
+def public_search(query="", more=""):
+    client = {"clientName": "WEB_REMIX", "clientVersion": time.strftime("1.%Y%m%d.01.00"), "hl": "en"}
+    body = {"context": {"client": client}}
+    url = PUBLIC + "?prettyPrint=false"
     if more:
-        page = tunes("search_page_more", {"token": more})
-    elif query.strip():
-        page = tunes("search_page", {"query": query.strip()[:200]})
+        token = urllib.parse.quote(more, safe="")
+        url += f"&ctoken={token}&continuation={token}&type=next"
+    else:
+        body |= {"query": query, "params": SONGS_ONLY}
+    request = urllib.request.Request(url, json.dumps(body).encode(), {
+        "Content-Type": "application/json", "Origin": "https://music.youtube.com", "User-Agent": "Mozilla/5.0"})
+    try:
+        with urllib.request.urlopen(request, timeout=5) as reply:
+            return public_songs(json.loads(reply.read(8 << 20)))
+    except (OSError, ValueError, AttributeError, TypeError):
+        return None
+
+
+def search(query, more):
+    query = query.strip()[:200]
+    if more.startswith("public:"):
+        page = public_search(more=more.removeprefix("public:"))
+        if page is None:
+            raise Refused(502, "Couldn't load more songs. Try again.")
+        public = True
+    elif more:
+        page, public = tunes("search_page_more", {"token": more}), False
+    elif query:
+        page = public_search(query)
+        public = bool(page and page["items"])
+        if not public:
+            page = tunes("search_page", {"query": query})
     else:
         raise Refused(400, "Type something to search for.")
-    return {"items": songs(page.get("items")), "more": page.get("continuation") or ""}
+    token = page.get("continuation") or ""
+    return {"items": songs(page.get("items")), "more": "public:" + token if public and token else token}
 
 
 def queue():

@@ -19,7 +19,9 @@ This is an unofficial build. The original app and its design belong to the Ryoku
 
 **RyoTunes as a remote**
 - Search, play, play next, queue and download songs on the computer.
+- Search uses YouTube Music's public results, because the signed-in search often leaves out the original release. Playback still goes through RyoTunes.
 - It uses the account RyoTunes is signed in to on the computer, so the phone needs no login.
+- The player folds into a mini player as you scroll the list. Tap it or pull down at the top of the list to open it again.
 - Downloads go to RyoTunes' own folder on the computer.
 - Share a YouTube song link to Hub+ to play or queue it there.
 - The home screen widget controls the computer too. It refreshes when you tap it, when the song changes while Hub+ is open, and about every 30 minutes.
