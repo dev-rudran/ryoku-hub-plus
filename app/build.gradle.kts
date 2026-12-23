@@ -36,8 +36,12 @@ android {
         keyAlias = signing.getProperty("alias")
         keyPassword = signing.getProperty("password")
     }
+    // With the release key present, local builds and published ones can update each other.
+    buildTypes.getByName("debug") {
+        signingConfigs.findByName("release")?.let { signingConfig = it }
+    }
     buildTypes.create("preview") {
-        signingConfig = signingConfigs.getByName("debug")
+        signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         isMinifyEnabled = true
         isShrinkResources = true
         matchingFallbacks += listOf("release")
