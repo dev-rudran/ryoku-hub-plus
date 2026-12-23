@@ -62,7 +62,7 @@ for _ in {1..120}; do
     sleep 1
 done
 if [[ "$(adb shell getprop sys.boot_completed)" != 1 ]]; then echo "Emulator did not boot in time." >&2; exit 1; fi
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install --user 0 -r app/build/outputs/apk/debug/app-debug.apk
 if $desktop; then
     state=""
     host="$(ryoku-hub mobile status 2>/dev/null | jq -r 'select(.running and (.pairing|not)) | .networks[]? | select(.kind=="lan") | .host' | head -1 || true)"
