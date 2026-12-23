@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""End-to-end check of hubplus-helper against throwaway state and a fake RyoTunes."""
+import hashlib
+import http.client
+import json
+import os
+import pathlib
+import socket
+import ssl
+import subprocess
+import tempfile
+import threading
+import time
+import unittest
+
+HERE = pathlib.Path(__file__).parent
+TOKEN = "t" * 43
+
+
+class HelperTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = tempfile.TemporaryDirectory()
+        root = cls.root = pathlib.Path(cls.dir.name)
+        for path in ("mobile", "bin", "run/ryotunes", "config/ryoku/profile", "cache/ryogami/wallpaper/t",
+                     "data/ryoku/card-studio/projects/abcd/assets", "data/ryoku/cards", "walls"):
+            (root / path).mkdir(parents=True)
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
+                        "-subj", "/CN=t", "-days", "2", "-keyout", root / "k", "-out", root / "c"],
+                       check=True, capture_output=True)
+        (root / "mobile/identity.pem").write_text((root / "c").read_text() + (root / "k").read_text())
+        cls.share()
+        cls.tool("ryoku-shell", f"cat {root}/lock")
+        cls.tool("ryogami", f'printf "%s\\n" "$@" > {root}/applied; echo ok')
+        (root / "lock").write_text("unlocked\n")
+        cls.walls("one.webp", "two.mp4")
+        (root / "config/ryoku/profile.json").write_text("{}")
+        (root / "data/ryoku/card-studio/worn.json").write_text('{"project":"abcd"}')
+        (root / "data/ryoku/card-studio/projects/abcd/project.json").write_text("{}")
+        cls.calls = []
+        cls.fake = socket.socket(socket.AF_UNIX)
+        cls.fake.bind(str(root / "run/ryotunes/ryotunesd.sock"))
+        cls.fake.listen()
+        threading.Thread(target=cls.serve_tunes, daemon=True).start()
+        with socket.create_server(("127.0.0.1", 0)) as probe:
+            cls.port = probe.getsockname()[1]
+        env = {**os.environ, "RYOKU_MOBILE_STATE_DIR": str(root / "mobile"), "XDG_CONFIG_HOME": str(root / "config"),
+               "XDG_CACHE_HOME": str(root / "cache"), "XDG_DATA_HOME": str(root / "data"),
+               "XDG_RUNTIME_DIR": str(root / "run"), "PATH": f"{root}/bin:{os.environ['PATH']}"}
+        cls.proc = subprocess.Popen([HERE / "hubplus-helper", "--port", str(cls.port)], env=env)
+        time.sleep(.7)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.proc.terminate()
+        cls.proc.wait()
+        cls.fake.close()
+        cls.dir.cleanup()
+
+    @classmethod
+    def tool(cls, name, script):
+        path = cls.root / "bin" / name
+        path.write_text("#!/bin/sh\n" + script + "\n")
+        path.chmod(0o755)
+
+    @classmethod
+    def share(cls, **off):
+        state = {"keys": {"a" * 32: hashlib.sha256(TOKEN.encode()).hexdigest()},
+                 "controls": True, "preview": True, "music": True, "binder": True, **off}
+        (cls.root / "mobile/state.json").write_text(json.dumps(state))
+
+    @classmethod
+    def walls(cls, *names):
+        index = {}
+        for name in names:
+            (cls.root / "walls" / name).write_bytes(b"x")
+            (cls.root / "cache/ryogami/wallpaper/t" / name).write_bytes(b"RIFF" + name.encode())
+            index[name] = {"name": name, "type": "video" if name.endswith("mp4") else "static",
+                           "path": str(cls.root / "walls" / name),
+                           "thumb_sm": str(cls.root / "cache/ryogami/wallpaper/t" / name)}
+        (cls.root / "cache/ryogami/wallpaper/index.json").write_text(json.dumps(index))
+        (cls.root / "cache/ryogami/outputs.json").write_text(json.dumps({"*": {"path": str(cls.root / "walls/two.mp4")}}))
+
+    @classmethod
+    def serve_tunes(cls):
+        while True:
+            try:
+                link, _ = cls.fake.accept()
+            except OSError:
+                return
+            with link, link.makefile("rb") as lines:
+                request = json.loads(lines.readline())
+                cls.calls.append((request["method"], request["params"]))
+                rows = [{"video_id": "a" * 11, "title": "Song", "artists": "Band", "duration": "1:02:03",
+                         "thumbnail": "https://evil.example/x"}, {"video_id": "LOCAL:/etc/passwd", "title": "no"}]
+                result = {"search_page": {"items": rows, "continuation": "tok"},
+                          "get_queue": {"items": rows, "currentIndex": 0}}.get(request["method"])
+                link.sendall(json.dumps({"id": 1, "result": result}).encode() + b"\n")
+
+    def ask(self, path, body=None, token=TOKEN, headers=None):
+        link = http.client.HTTPSConnection("127.0.0.1", self.port, context=ssl._create_unverified_context(), timeout=10)
+        link.request("POST" if body is not None else "GET", "/v1/" + path,
+                     None if body is None else json.dumps(body), {"Authorization": "Bearer " + token, **(headers or {})})
+        reply = link.getresponse()
+        return reply.status, json.loads(reply.read())
+
+    def test_access(self):
+        self.assertEqual(401, self.ask("wallpapers", token="u" * 43)[0])
+        self.assertEqual(401, self.ask("wallpapers", token="")[0])
+        self.assertEqual(403, self.ask("wallpapers", headers={"Origin": "https://x"})[0])
+        self.assertEqual(404, self.ask("../../etc/passwd")[0])
+        for path, switch in (("wallpapers", "controls"), ("card", "binder"), ("music/queue", "music")):
+            self.share(**{switch: False})
+            self.assertEqual(403, self.ask(path)[0])
+        self.share()
+        (self.root / "lock").write_text("locked\n")
+        self.assertEqual(403, self.ask("wallpapers")[0])
+        (self.root / "lock").write_text("unlocked\n")
+
+    def test_wallpapers(self):
+        code, first = self.ask("wallpapers")
+        self.assertEqual(200, code)
+        live = {row["name"]: row["live"] for row in first["items"]}
+        self.assertEqual({"one": False, "two": True}, live)
+        ids = {row["name"]: row["id"] for row in first["items"]}
+        self.assertEqual(ids["two"], first["current"])
+        self.assertNotIn("items", self.ask("wallpapers?have=" + first["revision"])[1])
+        thumbs = self.ask("wallpapers/thumbs?ids=" + ",".join([*ids.values(), "nope"]))[1]["items"]
+        self.assertEqual(set(ids.values()), set(thumbs))
+        self.assertEqual(200, self.ask("wallpapers", {"id": ids["two"]})[0])
+        self.assertEqual(["wallpaper", "set", str(self.root / "walls/two.mp4")],
+                         (self.root / "applied").read_text().split("\n")[:3])
+        self.assertEqual(404, self.ask("wallpapers", {"id": "/etc/passwd"})[0])
+        self.walls("one.webp", "two.mp4", "three.webp")
+        changed = self.ask("wallpapers?have=" + first["revision"])[1]
+        self.assertEqual(3, len(changed["items"]))
+
+    def test_card_changes_only_with_its_design(self):
+        before = self.ask("card")[1]
+        self.assertEqual(before, self.ask("card")[1])
+        (self.root / "data/ryoku/card-studio/projects/abcd/project.json").write_text('{"name":"new"}')
+        after = self.ask("card")[1]
+        self.assertNotEqual(before["own"], after["own"])
+        (self.root / "data/ryoku/cards/0123456789abcdef.png").write_bytes(b"x")
+        final = self.ask("card")[1]
+        self.assertEqual(after["own"], final["own"])
+        self.assertEqual(["0123456789abcdef"], list(final["cards"]))
+
+    def test_music(self):
+        page = self.ask("music/search?q=some%20song")[1]
+        self.assertEqual([("a" * 11, "", 3723000)], [(r["id"], r["art"], r["durationMs"]) for r in page["items"]])
+        self.assertEqual("tok", page["more"])
+        self.assertEqual(("search_page", {"query": "some song"}), self.calls[-1])
+        item = {"id": "a" * 11, "title": "Song", "artist": "Band", "durationMs": 65000}
+        for action, method in (("play", "play"), ("next", "play_next"), ("queue", "add_to_queue"), ("download", "enqueue_download")):
+            self.assertEqual(200, self.ask("music", {"action": action, **item})[0])
+            self.assertEqual(method, self.calls[-1][0])
+        self.assertEqual("a" * 11, self.calls[-1][1]["videoId"])
+        self.assertEqual("1:05", self.calls[-2][1]["items"][0]["duration"])
+        count = len(self.calls)
+        self.assertEqual(400, self.ask("music", {"action": "play", "id": "LOCAL:/etc/passwd"})[0])
+        self.assertEqual(400, self.ask("music", {"action": "quit", "id": "a" * 11})[0])
+        self.assertEqual(400, self.ask("music", {"action": "jump", "index": -1})[0])
+        self.assertEqual(count, len(self.calls))
+
+
+if __name__ == "__main__":
+    unittest.main()

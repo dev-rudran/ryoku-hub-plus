@@ -65,6 +65,11 @@ private fun DesktopScene(s: HubState, a: Actions, scroll: ScrollState) {
     val d = s.desktop
     val image = d?.wallpaper
     var expand by remember(s.selected) { mutableStateOf(false) }
+    var picking by remember(s.selected) { mutableStateOf(false) }
+    // The picture is briefly unknown after a change. Keep the last one so the viewer stays open.
+    var last by remember(s.selected) { mutableStateOf(image) }
+    LaunchedEffect(image) { if (image != null) last = image }
+    val shown = image ?: last
     var choose by remember(s.selected) { mutableStateOf(false) }
     val design = form
     val opening = remember { Animatable(0f) }
@@ -165,22 +170,26 @@ private fun DesktopScene(s: HubState, a: Actions, scroll: ScrollState) {
             }
         }
     }
-    if (expand && image != null) Dialog({ expand = false },
+    if (expand && d != null && shown != null) Dialog({ expand = false; picking = false },
         properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(Ink)) {
-            Image(image, null, Modifier.fillMaxSize().blur(42.dp).alpha(.30f), contentScale = ContentScale.Crop)
+            Image(shown, null, Modifier.fillMaxSize().blur(42.dp).alpha(.30f), contentScale = ContentScale.Crop)
         }
         Column(Modifier.fillMaxSize().systemBarsPadding().padding(vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),verticalAlignment = Alignment.CenterVertically) {
                 Text(d.name,Modifier.weight(1f),style = type.titleLarge,color = Ivory)
-                IconButton({ expand = false }) { Icon(icons.Close,"Close",tint = Ivory) }
+                IconButton({ expand = false; picking = false }) { Icon(icons.Close,"Close",tint = Ivory) }
             }
-            Crossfade(image,Modifier.weight(1f).fillMaxWidth(),animationSpec = tween(form.duration)) {
+            Crossfade(shown,Modifier.weight(1f).fillMaxWidth(),animationSpec = tween(form.duration)) {
                 Image(it, "Current desktop wallpaper",Modifier.fillMaxSize(),contentScale = ContentScale.Fit)
             }
-            if (d.controls) Box(Modifier.padding(horizontal = 24.dp)) {
-                Action("Next wallpaper",icons.Wallpaper) { a.control("nextWallpaper") }
+            if (d.controls) {
+                WallpaperDock(picking,a.wallpapers,Modifier.padding(top = 12.dp))
+                Box(Modifier.padding(horizontal = 24.dp).padding(top = 12.dp)) {
+                    Action(if (picking) "Done" else "Change wallpaper",
+                        if (picking) icons.Check else icons.Wallpaper) { picking = !picking }
+                }
             }
         }
     }

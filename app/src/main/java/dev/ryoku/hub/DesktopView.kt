@@ -12,8 +12,6 @@ internal fun Status.view(previous: Desktop?): Desktop {
     val stats = if (preview) Vitals(cpu, history, memoryUsed, memoryTotal, diskUsed, diskTotal) else null
     val image = previous?.takeIf { preview && it.revision == wallpaper }?.wallpaper
     return Desktop(name, style.design(), dark, accent, files, clipboard, controls, volume,
-        muted, battery, nowPlaying, artist, playing, inbox.map {
-            Incoming(it.id,it.name,it.size,it.tune?.let { t -> Song(t.title,t.artist,t.positionMs,t.youtubeId) })
-        },
+        muted, battery, nowPlaying, artist, playing, inbox.filter { it.tune == null }.map { Incoming(it.id,it.name,it.size) },
         hasPlayer, canLaunchTunes && !locked, route, stats, image, wallpaper, music, input, downloads, bots, updates, tailscale, screen, directTouch, binder, mirror, ryoni, reviews, ScreenPhase.from(screenPhase,screen,mirror), locked = locked)
 }

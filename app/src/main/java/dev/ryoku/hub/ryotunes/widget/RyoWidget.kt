@@ -5,72 +5,89 @@ import android.appwidget.AppWidgetProvider
 import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Bundle
 import android.util.Log
 import androidx.compose.ui.graphics.asAndroidBitmap
-import dev.ryoku.hub.ryotunes.HubApp
-import dev.ryoku.hub.ryotunes.playback.ResumeStore
-import dev.ryoku.hub.ui.RyoPlayback
+import dev.ryoku.hub.library.DesktopMedia
+import dev.ryoku.hub.library.nowPlaying
+import dev.ryoku.hub.link.LinkClient
+import dev.ryoku.hub.link.LinkException
 import kotlinx.coroutines.*
+import org.json.JSONObject
 
+/** A remote for RyoTunes on the paired computer. It asks the computer only when something prompts it. */
 class RyoWidget : AppWidgetProvider() {
-    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = refresh(context)
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = run(context, null)
 
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) =
-        refresh(context)
+        run(context, null)
 
-    private fun refresh(context: Context) {
+    override fun onReceive(context: Context, intent: Intent) {
+        val action = WidgetAction.entries.firstOrNull { it.action == intent.action }
+        if (action != null) run(context, action) else super.onReceive(context, intent)
+    }
+
+    private fun run(context: Context, action: WidgetAction?) {
         val pending = goAsync()
-        request(context).invokeOnCompletion { pending?.finish() }
+        request(context, action).invokeOnCompletion { pending?.finish() }
     }
 
     companion object {
-        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1) +
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO +
             CoroutineExceptionHandler { _, error -> Log.w("RyoTunes", "Widget refresh failed (${error.javaClass.simpleName})") })
-        private var latest: WidgetState? = null
-        private var render: Job? = null
+        private var latest = WidgetState()
+        private var cover: Pair<String, Bitmap?>? = null
+        private var job: Job? = null
 
-        internal fun playback(context: Context, playback: RyoPlayback) {
-            val state = playback.widgetState()
-            if (latest == state) return
-            latest = state
-            request(context)
-        }
+        internal fun refresh(context: Context) { request(context, null) }
 
-        private fun request(context: Context): Job {
-            val app = context.applicationContext as HubApp
-            val snapshot = latest
-            render?.cancel()
+        private fun request(context: Context, action: WidgetAction?): Job {
+            val app = context.applicationContext
+            // A tap always goes through; a plain refresh may be replaced by a newer one.
+            if (action == null) job?.cancel()
             return scope.launch {
                 val manager = AppWidgetManager.getInstance(app)
                 val ids = manager.getAppWidgetIds(ComponentName(app, RyoWidget::class.java))
                 if (ids.isEmpty()) return@launch
-                val state = snapshot ?: ResumeStore(app).restore().second.widgetState()
-                val hosts = ids.associateWith { id ->
-                    val options = manager.getAppWidgetOptions(id)
-                    val category = options.getInt(AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY)
-                    options to state.forHost(category and AppWidgetProviderInfo.WIDGET_CATEGORY_KEYGUARD != 0)
+                withTimeoutOrNull(9_000) { update(app, manager, ids, action) }
+            }.also { if (action == null) job = it }
+        }
+
+        private suspend fun update(app: Context, manager: AppWidgetManager, ids: IntArray, action: WidgetAction?) {
+            val client = LinkClient(app)
+            val peers = try { client.peers() } catch (_: LinkException) { emptyList() }
+            val chosen = app.getSharedPreferences("hub", 0).getString("selected", null)
+            val peer = peers.firstOrNull { it.id == chosen } ?: peers.firstOrNull()
+            if (peer == null) {
+                latest = WidgetState()
+                return publish(app, manager, ids, null)
+            }
+            val state = try {
+                if (action != null) {
+                    client.onDesktop(peer) { json("music/control", JSONObject().put("action", action.control)) }
+                    delay(700)
                 }
-                fun publish(art: Bitmap?) {
-                    hosts.forEach { (id, host) ->
-                        ensureActive()
-                        val (options, visible) = host
-                        manager.updateAppWidget(id, widgetViews(app, options, visible, art.takeIf { visible.track != null }))
-                    }
-                }
-                val track = state.track
-                if (track == null || hosts.values.none { it.second.track != null }) {
-                    publish(null)
-                    return@launch
-                }
-                val cover = async(Dispatchers.IO) {
-                    withTimeoutOrNull(6_000) { app.collection.artwork(track, 320)?.asAndroidBitmap() }
-                }
-                val cached = withTimeoutOrNull(60) { cover.await() }
-                publish(cached)
-                if (cached == null) cover.await()?.let(::publish)
-            }.also { render = it }
+                client.onDesktop(peer) { json("music/now") }.nowPlaying().widgetState(peer.name)
+            } catch (_: LinkException) {
+                latest.copy(computer = peer.name, playing = false, offline = true)
+            }
+            latest = state
+            publish(app, manager, ids, cover?.takeIf { it.first == state.art }?.second)
+            if (state.art.isEmpty() || state.offline || cover?.first == state.art) return
+            val image = DesktopMedia(client, peer).artwork(state.art)?.asAndroidBitmap()
+            cover = state.art to image
+            if (image != null && latest == state) publish(app, manager, ids, image)
+        }
+
+        private fun publish(app: Context, manager: AppWidgetManager, ids: IntArray, art: Bitmap?) {
+            for (id in ids) {
+                val options = manager.getAppWidgetOptions(id)
+                val category = options.getInt(AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY)
+                val state = latest.forHost(category and AppWidgetProviderInfo.WIDGET_CATEGORY_KEYGUARD != 0)
+                manager.updateAppWidget(id, widgetViews(app, options, state, art.takeIf { state.title.isNotEmpty() }))
+            }
         }
     }
 }

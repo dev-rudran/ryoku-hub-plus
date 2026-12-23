@@ -72,21 +72,21 @@ internal class HubAlerts(private val context: Context) {
                 .setContentText("Review before sending to ${capture.folder}")
                 .setTimeoutAfter(300_000).setAutoCancel(true).build())
         }
-        val files = events.inbox.map { it.id }
+        // Songs offered by RyoTunes play on the computer here, so only real files count.
+        val offered = events.inbox.filter { it.tune == null }
+        val files = offered.map { it.id }
         if (files != inbox) {
             val added = files.any { it !in inbox }
             inbox = files
             if (files.isEmpty()) manager.cancel(FILES)
             else {
-                val tune = events.inbox.singleOrNull()?.tune
                 val title = when {
-                    tune != null -> "Continue listening on your phone"
                     files.size == 1 -> "File from ${peer.name}"
                     else -> "${files.size} files from ${peer.name}"
                 }
                 manager.notify(FILES, notification(OFFERS, FILES, SHOW_FILES)
                     .setContentTitle(title).setSilent(!added)
-                    .setContentText(tune?.title ?: events.inbox.singleOrNull()?.name ?: "Tap to choose what to save")
+                    .setContentText(offered.singleOrNull()?.name ?: "Tap to choose what to save")
                     .setAutoCancel(true).build())
             }
         }

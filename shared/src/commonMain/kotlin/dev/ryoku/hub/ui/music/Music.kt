@@ -19,6 +19,9 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
+import androidx.compose.foundation.text.*
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import kotlinx.coroutines.delay
 
 @Composable
@@ -31,7 +34,10 @@ internal fun DesktopMusic(s: HubState, a: Actions) {
     var follow by remember { mutableStateOf(true) }
     val dragged by list.interactionSource.collectIsDraggedAsState()
     LaunchedEffect(dragged) { if (dragged) follow = false }
-    LaunchedEffect(m.now?.id, m.shelf, m.playlist?.id) { follow = true }
+    LaunchedEffect(m.now?.id, m.shelf, m.playlist?.id, m.search, m.queue) {
+        follow = m.search == null
+        if (!follow) list.scrollToItem(0)
+    }
     LaunchedEffect(follow, current, m.now?.id, m.more, m.loading, m.error, m.items.size) {
         if (m.shouldLoadMoreForFollow(follow, current)) a.music(MusicEvent.More)
         else if (follow && current >= 0) list.animateScrollToItem(current)
@@ -39,9 +45,8 @@ internal fun DesktopMusic(s: HubState, a: Actions) {
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().padding(20.dp, 8.dp, 20.dp, 0.dp)) {
             Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
-                Glyph(Icons.AutoMirrored.Outlined.ArrowBack, "Back") { a.back() }
-                Box(Modifier.weight(1f).padding(start = 8.dp)) { WorkspaceSwitch(Page.RyoTunes,a::open,compact = true) }
-                if (available) Glyph(icons.Refresh, "Refresh library") { a.music(MusicEvent.Refresh) }
+                Box(Modifier.weight(1f)) { WorkspaceSwitch(Page.RyoTunes,a::open) }
+                if (available) Glyph(Icons.AutoMirrored.Outlined.QueueMusic, "Up next") { a.music(MusicEvent.UpNext) }
             }
             if (d != null) Row(Modifier.padding(vertical = 14.dp),verticalAlignment = Alignment.CenterVertically) {
                 Icon(icons.Computer,null,Modifier.size(18.dp),tint = colors.onSurfaceVariant)
@@ -63,25 +68,30 @@ internal fun DesktopMusic(s: HubState, a: Actions) {
                 if (!d.controls) Text("To control playback, turn on Desktop controls in Super + K → Phone.",
                     Modifier.padding(top = 10.dp), color = colors.onSurfaceVariant, style = type.bodyMedium)
                 if (m.playerError == null || m.error == null || m.items.isNotEmpty()) {
+                    if (!m.queue && m.playlist == null) MusicSearch(m.search, d.name) { a.music(MusicEvent.Search(it)) }
                     Box(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-                        if (m.playlist == null) {
+                        if (!m.nested) {
                             val visible = Shelf.entries.filterNot { d.locked && it == Shelf.Downloads }
                             Sections(visible.map { it.name },visible.indexOf(m.shelf).coerceAtLeast(0)) { index ->
                                 a.music(MusicEvent.Browse(visible[index]))
                             }
                         } else Row(verticalAlignment = Alignment.CenterVertically) {
-                            Glyph(Icons.AutoMirrored.Outlined.ArrowBack, "Back to playlists") { a.music(MusicEvent.Back) }
-                            Text(m.playlist.title, Modifier.padding(start = 12.dp).semantics { heading() },
+                            Glyph(Icons.AutoMirrored.Outlined.ArrowBack, "Back to library") { a.music(MusicEvent.Back) }
+                            Text(m.playlist?.title ?: if (m.queue) "Up next" else "Results",
+                                Modifier.weight(1f).padding(start = 12.dp).semantics { heading() },
                                 style = type.titleLarge, overflow = TextOverflow.Ellipsis, maxLines = 2)
                         }
                     }
                     LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list,
                         contentPadding = PaddingValues(bottom = 28.dp)) {
-                        itemsIndexed(m.items, key = { i, item -> "${m.shelf}/${m.playlist?.id}/$i/${item.id}" }) { i, item ->
+                        itemsIndexed(m.items, key = { i, item -> "${m.shelf}/${m.playlist?.id}/${m.search}/${m.queue}/$i/${item.id}" }) { i, item ->
                             val current = m.now?.matches(item) == true
                             val pending = (m.pending as? MusicEvent.Choose)?.item == item
                             MusicRow(item, m.media, current, pending, item.playlist || (d.controls && m.pending == null),
-                                Modifier.animateItem(), i == 0, i == m.items.lastIndex && !m.more) {
+                                Modifier.animateItem(), i == 0, i == m.items.lastIndex && !m.more,
+                                m.downloads[item.youtubeId],
+                                if (d.controls && item.youtubeId.isNotEmpty() && !m.queue)
+                                    ({ action -> a.music(MusicEvent.Act(item, action)) }) else null) {
                                 a.music(MusicEvent.Choose(item))
                                 follow = true
                             }
@@ -91,7 +101,7 @@ internal fun DesktopMusic(s: HubState, a: Actions) {
                                 m.loading -> Row(Modifier.fillMaxWidth().padding(vertical = 25.dp),
                                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                                    Text("Loading ${m.playlist?.title ?: m.shelf.name}…", Modifier.padding(start = 12.dp),
+                                    Text(if (m.search != null) "Searching…" else "Loading ${m.playlist?.title ?: if (m.queue) "queue" else m.shelf.name}…", Modifier.padding(start = 12.dp),
                                         maxLines = 1, style = type.bodyMedium, overflow = TextOverflow.Ellipsis)
                                 }
                                 m.error != null -> Column {
@@ -108,7 +118,7 @@ internal fun DesktopMusic(s: HubState, a: Actions) {
                 }
             }
         }
-        m.controlError?.let { message ->
+        (m.controlError ?: m.message)?.let { message ->
             LaunchedEffect(message) { delay(4000); a.music(MusicEvent.DismissError) }
             Snackbar(Modifier.align(Alignment.BottomCenter).padding(16.dp), shape = form.panel,
                 dismissAction = { IconButton({ a.music(MusicEvent.DismissError) }) { Icon(icons.Close, "Dismiss") } }) {
@@ -121,6 +131,8 @@ internal fun DesktopMusic(s: HubState, a: Actions) {
 @Composable
 private fun EmptyShelf(m: MusicState) {
     val (glyph, label) = when {
+        m.search != null -> icons.SearchOff to "No songs found"
+        m.queue -> Icons.AutoMirrored.Outlined.QueueMusic to "Nothing is queued"
         m.playlist != null -> Icons.AutoMirrored.Outlined.QueueMusic to "This playlist is empty"
         m.shelf == Shelf.Liked -> icons.FavoriteBorder to "No liked songs yet"
         m.shelf == Shelf.Downloads -> icons.Download to "No downloads on this computer"
@@ -175,4 +187,22 @@ private fun OfflinePlayer(d: Desktop, message: String, a: Actions) {
             Action("Open RyoTunes on ${d.name}", Icons.AutoMirrored.Outlined.OpenInNew) { a.control("openTunes") }
         } else Action("Try again", icons.Refresh, filled = false) { a.music(MusicEvent.Refresh) }
     }
+}
+
+@Composable
+private fun MusicSearch(active: String?, computer: String, submit: (String) -> Unit) {
+    var query by remember(active) { mutableStateOf(active.orEmpty()) }
+    val focus = LocalFocusManager.current
+    OutlinedTextField(query, { query = it.take(200) }, Modifier.fillMaxWidth().padding(top = 12.dp),
+        singleLine = true, shape = form.action,
+        placeholder = { Text("Search songs to play on $computer", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        leadingIcon = { Icon(icons.Search, null) },
+        trailingIcon = if (query.isEmpty()) null else ({ IconButton({ query = "" }) { Icon(icons.Close, "Clear search") } }),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = {
+            if (query.isNotBlank()) {
+                focus.clearFocus()
+                submit(query.trim())
+            }
+        }))
 }

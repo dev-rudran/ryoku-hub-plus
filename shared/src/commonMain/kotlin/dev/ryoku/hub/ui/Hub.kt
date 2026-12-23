@@ -2,7 +2,7 @@ package dev.ryoku.hub.ui
 
 import androidx.compose.ui.graphics.ImageBitmap
 
-enum class Page { Welcome, Appearance, Pair, Scan, Home, Files, DesktopMusic, Remote, Kit, Settings, About, Network, Trackpad, Mirror, Desk, Viewer, Binder, Ryoni, RyoTunes }
+enum class Page { Welcome, Appearance, Pair, Scan, Home, Files, Remote, Kit, Settings, About, Network, Trackpad, Mirror, Desk, Viewer, Binder, Ryoni, RyoTunes }
 enum class Design { Material, Lithic, Adwaita, Fluent }
 data class CaptureRequest(val id: String, val folder: String)
 data class PhotoPreview(val folder: String, val image: ImageBitmap)
@@ -10,9 +10,7 @@ enum class AutoCopy { Off, Starting, Active, Missing, Unavailable, PermissionReq
 
 data class Computer(val id: String, val name: String)
 data class Exchange(val name: String, val uri: String? = null, val downloadId: String? = null)
-data class Song(val title: String, val artist: String, val positionMs: Long, val youtubeId: String = "")
-data class LocalPlayback(val song: Song, val durationMs: Long, val playing: Boolean, val preparing: Boolean)
-data class Incoming(val id: String, val name: String, val bytes: Long, val tune: Song? = null)
+data class Incoming(val id: String, val name: String, val bytes: Long)
 data class Vitals(
     val cpu: Int, val history: List<Int>,
     val memoryUsed: Long, val memoryTotal: Long,
@@ -62,8 +60,6 @@ data class HubState(
     val sharp: Boolean = false,
     val switching: Boolean = false,
     val music: MusicState = MusicState(),
-    val desktopControl: Boolean = false,
-    val playback: LocalPlayback? = null,
     val pairing: Boolean = false,
     val phoneOptions: PhoneOptions = PhoneOptions(),
     val share: String? = null,
@@ -82,8 +78,7 @@ data class HubState(
 
 interface Actions : HubActions {
     val desk: DeskActions
-    val tunes: RyoSession
-    fun openSharedMusic()
+    val wallpapers: Wallpapers
     fun connection(enable: Boolean)
     fun enhanced(enable: Boolean)
     fun openShizuku()
@@ -111,7 +106,7 @@ interface Actions : HubActions {
 interface HubActions {
     fun quality(sharp: Boolean)
     fun open(page: Page)
-    fun controlDesktop()
+    fun openSharedMusic()
     fun back()
     fun phoneOptions(options: PhoneOptions)
     fun pair(uri: String)
@@ -135,10 +130,6 @@ interface HubActions {
     fun updateSource(github: Boolean)
     fun checkUpdate()
     fun music(event: MusicEvent)
-    fun playHere(id: String)
-    fun toggleSong()
-    fun seekSong(positionMs: Long)
-    fun stopSong()
     fun confirmShare()
     fun dismissShare()
     fun cancelTransfer()

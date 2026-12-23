@@ -1,18 +1,16 @@
 <resources>
-    <string name="ryotunes_widget_name">RyoTunes player</string>
-    <string name="ryotunes_widget_description">Play music on this phone and skip through your queue.</string>
-    <string name="ryotunes_widget_device">On this phone</string>
+    <string name="ryotunes_widget_name">RyoTunes remote</string>
+    <string name="ryotunes_widget_description">Control RyoTunes on your paired computer.</string>
+    <string name="ryotunes_widget_device">On your computer</string>
     <string name="ryotunes_widget_browse">Find music</string>
     <string name="ryotunes_widget_open">Open RyoTunes</string>
     <string name="ryotunes_widget_previous">Previous song</string>
     <string name="ryotunes_widget_next">Next song</string>
     <string name="ryotunes_widget_play">Play</string>
     <string name="ryotunes_widget_pause">Pause</string>
-    <string name="ryotunes_widget_retry">Tap play to retry</string>
-    <string name="ryotunes_widget_radio">Live radio</string>
-    <string name="ryotunes_widget_paused">Paused</string>
-    <string name="ryotunes_widget_playing">Now playing</string>
-    <string name="ryotunes_widget_loading">Buffering…</string>
+    <string name="ryotunes_widget_on">On %1$s</string>
+    <string name="ryotunes_widget_offline">%1$s is offline</string>
+    <string name="ryotunes_widget_pair">Pair a computer</string>
     <color name="ryo_widget_sun">#FF794B</color>
     <color name="ryo_widget_ink">#12110F</color>
     <color name="ryo_widget_ivory">#FAF1E6</color>

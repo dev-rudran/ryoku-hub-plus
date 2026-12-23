@@ -23,8 +23,8 @@ class LinkClient(context: Context) {
     private val app = context.applicationContext
     private val store by lazy { PeerStore.get(app) }
 
-    internal suspend fun <T> onDesktop(peer: Peer, block: suspend Bridge.() -> T): T =
-        io { store.bridge(peer).block() }
+    internal suspend fun <T> onDesktop(peer: Peer, helper: Boolean = false, block: suspend Bridge.() -> T): T =
+        io { (if (helper) store.helper(peer) else store.bridge(peer)).block() }
 
     suspend fun peers(): List<Peer> = io { store.peers() }
     suspend fun forget(peer: Peer): Unit = io {
@@ -126,20 +126,6 @@ class LinkClient(context: Context) {
 
     internal suspend fun photo(peer: Peer, id: String, file: java.io.File, progress: Progress) = io {
         store.bridge(peer).photo(id,file,progress)
-    }
-
-    internal suspend fun cacheSong(peer: Peer, file: RemoteFile, target: java.io.File, progress: Progress) = io {
-        store.bridge(peer).cacheSong(file,target,progress)
-    }
-
-    internal suspend fun pauseTune(peer: Peer, id: String): Long = io {
-        require(validId.matches(id))
-        store.bridge(peer).json("tune/$id", JSONObject().put("action","pause")).getLong("positionMs")
-    }
-
-    internal suspend fun finishTune(peer: Peer, id: String): Unit = io {
-        require(validId.matches(id))
-        store.bridge(peer).json("files/$id", method = "DELETE")
     }
 
     suspend fun wallpaper(peer: Peer): ImageBitmap = io {

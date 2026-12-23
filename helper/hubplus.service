@@ -1,0 +1,10 @@
+[Unit]
+Description=Hub+ helper, runs only while the phone app is using it
+Requires=hubplus.socket
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=%h/.local/bin/hubplus-helper
+MemoryMax=128M
+TasksMax=64
+NoNewPrivileges=yes

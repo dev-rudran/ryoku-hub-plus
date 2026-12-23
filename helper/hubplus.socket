@@ -1,0 +1,9 @@
+[Unit]
+Description=Hub+ helper socket
+
+[Socket]
+ListenStream=0.0.0.0:47620
+FreeBind=yes
+
+[Install]
+WantedBy=sockets.target

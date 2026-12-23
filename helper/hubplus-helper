@@ -1,0 +1,411 @@
+#!/usr/bin/env python3
+"""Desktop side of Hub+: wallpaper picker, card revisions and the RyoTunes remote.
+
+systemd starts this on the first request to port 47620 and it exits when idle.
+It reads Ryoku's pairing record to check the phone and never writes to it.
+"""
+import base64
+import contextlib
+import hashlib
+import hmac
+import http.server
+import ipaddress
+import json
+import os
+import pathlib
+import re
+import socket
+import ssl
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+
+IDLE = 45
+HOME = pathlib.Path.home()
+CONFIG = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
+STATE = pathlib.Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local/state")
+DATA = pathlib.Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share")
+CACHE = pathlib.Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache")
+MOBILE = pathlib.Path(os.environ.get("RYOKU_MOBILE_STATE_DIR") or STATE / "ryoku/mobile")
+WALLS = CACHE / "ryogami/wallpaper"
+TRACK = re.compile(r"[A-Za-z0-9_-]{11}")
+ART = re.compile(r"https://(yt3\.googleusercontent\.com|yt3\.ggpht\.com|lh3\.googleusercontent\.com|i\.ytimg\.com)/")
+NETWORKS = [ipaddress.ip_network(n) for n in
+            ("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10")]
+
+
+class Refused(Exception):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+def digest(*parts):
+    h = hashlib.sha256()
+    for part in parts:
+        h.update(part if isinstance(part, bytes) else str(part).encode())
+        h.update(b"\0")
+    return h.hexdigest()[:32]
+
+
+def expand(path):
+    return pathlib.Path(os.path.expanduser(path or ""))
+
+
+def pairing(header):
+    """The sharing switches in Super+K > Phone apply here too."""
+    token = header.removeprefix("Bearer ") if header.startswith("Bearer ") else ""
+    try:
+        state = json.loads((MOBILE / "state.json").read_text())
+    except (OSError, ValueError):
+        raise Refused(503, "Phone sharing is unavailable on this computer.")
+    found = hashlib.sha256(token.encode()).hexdigest()
+    if len(token) != 43 or not any(hmac.compare_digest(found, key) for key in state.get("keys", {}).values()):
+        raise Refused(401, "Pair this phone again")
+    return state
+
+
+def unlocked():
+    try:
+        out = subprocess.run(["ryoku-shell", "lock", "status"], capture_output=True, text=True, timeout=3)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return out.stdout.strip() == "unlocked"
+
+
+# Wallpapers
+
+def wallpapers():
+    try:
+        index = json.loads((WALLS / "index.json").read_text())
+    except (OSError, ValueError):
+        raise Refused(503, "Open the wallpaper picker on your computer once, then try again.")
+    rows = {}
+    for key, row in index.items():
+        path, thumb = expand(row.get("path")), expand(row.get("thumb_sm") or row.get("thumb"))
+        if row.get("type") not in ("static", "video"):
+            continue
+        try:
+            path.stat()
+            image = thumb.stat()
+        except OSError:
+            continue
+        rows[digest(key, path, image.st_mtime_ns, image.st_size)] = {
+            "name": pathlib.Path(row.get("name") or key).stem, "live": row["type"] == "video",
+            "path": path, "thumb": thumb, "added": row.get("mtime", 0)}
+    return dict(sorted(rows.items(), key=lambda item: (-item[1]["added"], item[1]["name"])))
+
+
+def current_wallpaper(rows):
+    try:
+        shown = json.loads((CACHE / "ryogami/outputs.json").read_text())
+    except (OSError, ValueError):
+        return ""
+    paths = [expand(out.get("path")) for out in shown.values() if isinstance(out, dict)]
+    return next((id for id, row in rows.items() if row["path"] in paths), "")
+
+
+def wallpaper_list(have):
+    rows = wallpapers()
+    revision = digest(*rows)
+    reply = {"revision": revision, "current": current_wallpaper(rows)}
+    if have != revision:
+        reply["items"] = [{"id": id, "name": row["name"], "live": row["live"]} for id, row in rows.items()]
+    return reply
+
+
+def thumbnails(ids):
+    rows = wallpapers()
+    found = {}
+    for id in ids[:32]:
+        data = content(rows[id]["thumb"]) if id in rows else b""
+        if 0 < len(data) <= 256 << 10:
+            found[id] = base64.b64encode(data).decode()
+    return {"items": found}
+
+
+def set_wallpaper(id):
+    row = wallpapers().get(id)
+    if row is None:
+        raise Refused(404, "That wallpaper is gone. Refresh the list.")
+    try:
+        done = subprocess.run(["ryogami", "wallpaper", "set", str(row["path"])],
+                              capture_output=True, text=True, timeout=25)
+    except (OSError, subprocess.TimeoutExpired):
+        raise Refused(503, "Ryogami didn't answer. Try again.")
+    if done.returncode or done.stdout.startswith("err"):
+        raise Refused(503, "Ryogami couldn't set that wallpaper.")
+    return {"current": id}
+
+
+# System card. The rendered PNG differs on every run, so compare what it is drawn from.
+
+def stamp(path):
+    try:
+        info = path.stat()
+        return f"{path.name}:{info.st_size}:{info.st_mtime_ns}"
+    except OSError:
+        return ""
+
+
+def content(path):
+    try:
+        return path.read_bytes()
+    except OSError:
+        return b""
+
+
+def card_revisions():
+    studio = DATA / "ryoku/card-studio"
+    worn = content(studio / "worn.json")
+    parts = [content(CONFIG / "ryoku/profile.json"), worn]
+    parts += sorted(stamp(p) for p in (CONFIG / "ryoku/profile").glob("*"))
+    with contextlib.suppress(ValueError, AttributeError):
+        name = json.loads(worn or b"{}").get("project", "")
+        if re.fullmatch(r"[0-9a-f]{4,64}", name):
+            project = studio / "projects" / name
+            parts.append(content(project / "project.json"))
+            parts += sorted(stamp(p) for p in (project / "assets").glob("*"))
+    friends = {}
+    for file in sorted((DATA / "ryoku/cards").glob("*")):
+        id = file.name[:16]
+        if re.fullmatch(r"[0-9a-f]{16}", id):
+            friends[id] = digest(friends.get(id, ""), stamp(file))
+    return {"own": digest(*parts), "cards": friends}
+
+
+# RyoTunes speaks one JSON object per line on its own socket.
+
+def tunes(method, params=None):
+    base = pathlib.Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+    try:
+        with socket.socket(socket.AF_UNIX) as link:
+            link.settimeout(15)
+            link.connect(str(base / "ryotunes/ryotunesd.sock"))
+            link.sendall(json.dumps({"id": 1, "method": method, "params": params}).encode() + b"\n")
+            with link.makefile("rb") as lines:
+                reply = json.loads(lines.readline(8 << 20))
+    except (OSError, ValueError):
+        raise Refused(503, "RyoTunes isn't running on your computer.")
+    if reply.get("error"):
+        raise Refused(502, str(reply["error"].get("message") or "RyoTunes couldn't do that.")[:160])
+    return reply.get("result")
+
+
+def millis(label):
+    parts = str(label or "").split(":")
+    if not 2 <= len(parts) <= 3 or not all(p.isdigit() for p in parts):
+        return 0
+    total = 0
+    for part in parts:
+        total = total * 60 + int(part)
+    return total * 1000
+
+
+def song(row):
+    art = row.get("thumbnail") or ""
+    return {"id": row["video_id"], "title": row.get("title") or "Untitled track", "artist": row.get("artists") or "",
+            "art": art if ART.match(art) else "", "durationMs": millis(row.get("duration"))}
+
+
+def songs(rows):
+    return [song(row) for row in rows or [] if TRACK.fullmatch(row.get("video_id") or "")]
+
+
+def search(query, more):
+    if more:
+        page = tunes("search_page_more", {"token": more})
+    elif query.strip():
+        page = tunes("search_page", {"query": query.strip()[:200]})
+    else:
+        raise Refused(400, "Type something to search for.")
+    return {"items": songs(page.get("items")), "more": page.get("continuation") or ""}
+
+
+def queue():
+    data = tunes("get_queue")
+    at = data.get("currentIndex", -1)
+    items = []
+    for index, row in enumerate(data.get("items") or []):
+        if index < max(at, 0):
+            continue
+        items.append(song({**row, "video_id": row.get("video_id") or ""}) | {"index": index, "current": index == at})
+        if len(items) == 100:
+            break
+    return {"items": items}
+
+
+def downloads():
+    jobs = tunes("get_downloads").get("jobs") or []
+    return {"items": [{"id": job.get("videoId") or "", "status": job.get("status") or "",
+                       "progress": int(job.get("progress") or 0)} for job in jobs[:200]]}
+
+
+def music(body):
+    action = body.get("action")
+    if action == "jump":
+        index = body.get("index")
+        if type(index) is not int or not 0 <= index < 10000:
+            raise Refused(400, "Choose a song in the queue.")
+        tunes("play_index", {"index": index})
+        return {}
+    video, title = body.get("id"), str(body.get("title") or "")[:300]
+    if not isinstance(video, str) or not TRACK.fullmatch(video):
+        raise Refused(400, "That song can't be sent to RyoTunes.")
+    art = str(body.get("art") or "")
+    art = art if ART.match(art) and len(art) < 2048 else f"https://i.ytimg.com/vi/{video}/hqdefault.jpg"
+    artist = str(body.get("artist") or "")[:300]
+    if action == "download":
+        tunes("enqueue_download", {"videoId": video, "title": title, "artists": artist, "thumbnail": art})
+        return {}
+    seconds = int(body.get("durationMs") or 0) // 1000
+    track = {"video_id": video, "title": title, "artists": artist, "thumbnail": art,
+             "duration": f"{seconds // 60}:{seconds % 60:02d}" if seconds > 0 else ""}
+    if action == "play":
+        tunes("play", {"item": track})
+    elif action in ("next", "queue"):
+        tunes("play_next" if action == "next" else "add_to_queue", {"items": [track], "from": None})
+    else:
+        raise Refused(400, "Unknown music action")
+    return {}
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    timeout = 20
+
+    def log_message(self, *_):
+        pass
+
+    def reply(self, code, data):
+        raw = json.dumps(data).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Connection", "close")
+        self.close_connection = True
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def allow(self, *switches):
+        state = pairing(self.headers.get("Authorization", ""))
+        if not all(state.get(name) for name in switches):
+            raise Refused(403, "Sharing is off for this feature")
+        if not unlocked():
+            raise Refused(403, "Unlock your desktop first")
+
+    def body(self):
+        size = self.headers.get("Content-Length", "")
+        if not size.isdigit() or int(size) > 16384:
+            raise Refused(413, "Request too large")
+        try:
+            data = json.loads(self.rfile.read(int(size)))
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            raise Refused(400, "Invalid request")
+        return data
+
+    def route(self):
+        url = urllib.parse.urlsplit(self.path)
+        query = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
+        path = url.path.removeprefix("/v1/")
+        match (self.command, path):
+            case ("GET", "wallpapers"):
+                self.allow("preview", "controls")
+                return wallpaper_list(query.get("have", ""))
+            case ("POST", "wallpapers"):
+                self.allow("preview", "controls")
+                return set_wallpaper(self.body().get("id"))
+            case ("GET", "wallpapers/thumbs"):
+                self.allow("preview", "controls")
+                return thumbnails(query.get("ids", "").split(","))
+            case ("GET", "card"):
+                self.allow("binder")
+                return card_revisions()
+            case ("GET", "music/search"):
+                self.allow("music")
+                return search(query.get("q", ""), query.get("more", ""))
+            case ("GET", "music/queue"):
+                self.allow("music")
+                return queue()
+            case ("GET", "music/downloads"):
+                self.allow("music")
+                return downloads()
+            case ("POST", "music"):
+                self.allow("music", "controls")
+                return music(self.body())
+        raise Refused(404, "Not found")
+
+    def handle_request(self):
+        try:
+            if self.headers.get("Origin"):
+                raise Refused(403, "Local network only")
+            self.reply(200, self.route())
+        except Refused as error:
+            self.reply(error.code, {"error": str(error)})
+        except (OSError, ssl.SSLError):
+            raise
+        except Exception as error:  # A malformed record must not take the helper down.
+            print(f"{self.command} failed: {type(error).__name__}", file=sys.stderr)
+            self.reply(500, {"error": "The Hub+ helper hit a problem on your computer."})
+
+    do_GET = do_POST = handle_request
+
+
+class Server(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, listener, tls):
+        super().__init__(listener.getsockname(), Handler, bind_and_activate=False)
+        self.socket.close()
+        self.socket = listener
+        self.tls = tls
+        self.busy = 0
+        self.last = time.monotonic()
+        self.lock = threading.Lock()
+
+    def verify_request(self, request, address):
+        return any(ipaddress.ip_address(address[0]) in net for net in NETWORKS)
+
+    def process_request_thread(self, request, address):
+        with self.lock:
+            self.busy += 1
+        try:
+            request.settimeout(10)
+            with self.tls.wrap_socket(request, server_side=True) as secure:
+                self.RequestHandlerClass(secure, address, self)
+        except (OSError, ssl.SSLError):
+            pass
+        finally:
+            self.shutdown_request(request)
+            with self.lock:
+                self.busy -= 1
+                self.last = time.monotonic()
+
+    def service_actions(self):
+        with self.lock:
+            idle = self.busy == 0 and time.monotonic() - self.last > IDLE
+        if idle:
+            threading.Thread(target=self.shutdown, daemon=True).start()
+
+
+def main():
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.minimum_version = ssl.TLSVersion.TLSv1_2
+    tls.load_cert_chain(MOBILE / "identity.pem")
+    if os.environ.get("LISTEN_FDS") == "1" and os.environ.get("LISTEN_PID") == str(os.getpid()):
+        listener = socket.socket(fileno=3)
+    elif len(sys.argv) == 3 and sys.argv[1] == "--port":
+        listener = socket.create_server(("127.0.0.1", int(sys.argv[2])))
+    else:
+        sys.exit("Started by hubplus.socket. For a local test: hubplus-helper --port 47620")
+    Server(listener, tls).serve_forever(poll_interval=5)
+
+
+if __name__ == "__main__":
+    main()

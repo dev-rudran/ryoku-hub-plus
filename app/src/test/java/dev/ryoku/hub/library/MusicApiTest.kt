@@ -63,4 +63,33 @@ class MusicApiTest {
         for (v in listOf(0,35,100)) org.junit.Assert.assertEquals(v,j.put("volume",v).nowPlaying()!!.volume)
         for (v in listOf(-1,101,2.5,"40")) org.junit.Assert.assertNull(j.put("volume",v).nowPlaying()!!.volume)
     }
+
+    @Test fun helperSongsKeepOnlySafeIdsAndCovers() {
+        val rows = JSONObject("""{"items":[
+          {"id":"NnC2MtBSdsg","title":"Get Lucky","artist":"Daft Punk","art":"https://yt3.googleusercontent.com/x=w120","durationMs":9000},
+          {"id":"LOCAL:/etc/x","title":"Local","art":"https://evil.example/x","index":3,"current":true}]}""").songs()
+        assertTrue(rows[0].found)
+        assertEquals("https://yt3.googleusercontent.com/x=w120", rows[0].art)
+        assertEquals("", rows[1].youtubeId)
+        assertEquals("", rows[1].art)
+        assertEquals(3, rows[1].queueIndex)
+        assertEquals("download", rows[0].request("download").getString("action"))
+        val now = JSONObject("""{"id":"handle","title":"Get Lucky","artist":"Daft Punk"}""").nowPlaying()!!
+        assertTrue(now.matches(rows[0]))
+        assertTrue(now.matches(rows[1]))
+    }
+
+    @Test fun sharedLinksAcceptOnlyYouTubeSongs() {
+        for (link in listOf("https://youtu.be/NnC2MtBSdsg?si=x", "https://music.youtube.com/watch?v=NnC2MtBSdsg&list=L",
+            " https://www.youtube.com/shorts/NnC2MtBSdsg ")) assertEquals("NnC2MtBSdsg", sharedVideo(link))
+        for (link in listOf("https://example.org/watch?v=NnC2MtBSdsg", "http://youtu.be/NnC2MtBSdsg", "NnC2MtBSdsg",
+            "https://youtube.com/playlist?list=PL1")) assertNull(sharedVideo(link))
+    }
+
+    @Test fun theNewestDownloadOfASongWins() {
+        val jobs = JSONObject("""{"items":[{"id":"NnC2MtBSdsg","status":"downloading","progress":43},
+            {"id":"NnC2MtBSdsg","status":"failed"}]}""").songDownloads()
+        assertEquals("Downloading · 43%", jobs.getValue("NnC2MtBSdsg").label)
+        assertTrue(jobs.getValue("NnC2MtBSdsg").active)
+    }
 }

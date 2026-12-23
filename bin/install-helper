@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Install or remove the Hub+ helper. It lives outside every path Ryoku manages.
+set -euo pipefail
+cd "$(dirname "$0")/../helper"
+units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+if [[ "${1:-}" == --remove ]]; then
+    systemctl --user disable --now hubplus.socket hubplus.service 2>/dev/null || true
+    rm -f "$HOME/.local/bin/hubplus-helper" "$units"/hubplus.{socket,service}
+    systemctl --user daemon-reload
+    echo "Hub+ helper removed."
+    exit
+fi
+install -Dm755 hubplus-helper "$HOME/.local/bin/hubplus-helper"
+install -Dm644 -t "$units" hubplus.socket hubplus.service
+systemctl --user daemon-reload
+systemctl --user stop hubplus.service 2>/dev/null || true
+systemctl --user enable --now hubplus.socket
+echo "Hub+ helper installed. It starts when the phone asks and stops when idle."

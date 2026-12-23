@@ -49,13 +49,7 @@ fun Hub(s: HubState, a: Actions, camera: @Composable (Modifier) -> Unit) {
                                 Page.Scan -> Scanner(a,camera)
                                 Page.Home -> Home(s,a)
                                 Page.Files -> Files(s,a)
-                                Page.RyoTunes -> if (s.page == page) saved.SaveableStateProvider("ryotunes") {
-                                    if (s.desktopControl) Box(Modifier.fillMaxSize().navigationBarsPadding()) {
-                                        DesktopMusic(s,a)
-                                    } else RyoBrowser(a.tunes,a::open,s.desktop?.inbox?.count { it.tune != null } ?: 0,
-                                        if (s.playback == null) null else ({ PhonePlayer(s.playback,a) }))
-                                }
-                                Page.DesktopMusic -> DesktopMusic(s,a)
+                                Page.RyoTunes -> Box(Modifier.fillMaxSize().navigationBarsPadding()) { DesktopMusic(s,a) }
                                 Page.Remote -> Remote(s,a)
                                 Page.Kit -> Kit(s,a)
                                 Page.Trackpad -> Trackpad(s,a)
@@ -75,17 +69,14 @@ fun Hub(s: HubState, a: Actions, camera: @Composable (Modifier) -> Unit) {
                         }
                     }
                     if (tabs) {
-                        if (s.playback != null && s.page != Page.DesktopMusic) PhonePlayer(s.playback,a)
                         BottomNavigation(s.page,listOf(
                             Destination(Page.Home,"Desktop",icons.Home),
                             Destination(Page.Files,"Files",icons.Folder,s.desktop?.inbox?.size ?: 0),
-                            Destination(Page.DesktopMusic,"Music",icons.GraphicEq),
                             Destination(Page.Remote,"Control",icons.Tune),
                             Destination(Page.Kit,"Kit",icons.Widgets)
                         ),open = a::open)
                     }
                 }
-                RyoOverlays(s,a)
                 if (s.progress != null && s.photo == null && s.markup == null && s.share == null)
                     Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 90.dp)) { Transfer(s,a) }
                 s.notice?.let { message ->
@@ -97,8 +88,7 @@ fun Hub(s: HubState, a: Actions, camera: @Composable (Modifier) -> Unit) {
         }
         if (s.markup != null) Markup(s.markup,s,a)
         else if (s.photo != null) PhotoReview(s.photo,s,a)
-        else if (s.share != null && (s.sharedMusic != null ||
-            (s.page >= Page.Home && s.page != Page.Network && s.selected != null))) ShareReview(s,a)
+        else if (s.share != null && s.page >= Page.Home && s.page != Page.Network && s.selected != null) ShareReview(s,a)
     }
 }
 

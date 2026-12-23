@@ -24,7 +24,10 @@ import kotlinx.coroutines.*
 internal fun BinderHost(link: LinkClient, peer: Peer, back: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val client = remember { BinderClient(link,peer) }
+    val client = remember {
+        BinderClient(link,peer,CardCache(java.io.File(context.noBackupFilesDir,"cards/${peer.id}")))
+    }
+    var forceMotion by remember { mutableStateOf(false) }
     var view by remember { mutableStateOf(BinderView()) }
     var own by remember { mutableStateOf<CardImage?>(null) }
     var motion by remember { mutableStateOf<CardMotion?>(null) }
@@ -37,7 +40,7 @@ internal fun BinderHost(link: LinkClient, peer: Peer, back: () -> Unit) {
         task = null
         view = view.copy(busy = null,error = null,message = null)
     }
-    fun work(label: String,block: suspend () -> Unit) {
+    fun work(label: String?,block: suspend () -> Unit) {
         cancel()
         view = view.copy(busy = label)
         task = scope.launch {
@@ -55,11 +58,20 @@ internal fun BinderHost(link: LinkClient, peer: Peer, back: () -> Unit) {
     }
     fun mine(refresh: Boolean = false) {
         cancel()
-        if (refresh) { own = null; motion = null }
         view = BinderView(cards = view.cards,image = own?.image)
-        if (own == null) work("Drawing your card…") {
-            own = client.still()
-            view = view.copy(image = own?.image)
+        work(if (refresh) "Drawing your card…" else null) {
+            if (own == null) {
+                own = client.savedOwn()
+                view = view.copy(image = own?.image)
+            }
+            client.checkRevisions()
+            if (refresh || own == null || client.ownChanged()) {
+                if (own == null) view = view.copy(busy = "Drawing your card…")
+                own = client.still(force = refresh)
+                motion = null
+                forceMotion = refresh
+                view = view.copy(image = own?.image,moving = false)
+            }
         }
     }
     fun collection(refresh: Boolean = false) {
@@ -67,6 +79,7 @@ internal fun BinderHost(link: LinkClient, peer: Peer, back: () -> Unit) {
         if (refresh) client.clearPreviews()
         view = BinderView(tab = BinderTab.Friends,cards = if (refresh) null else view.cards)
         if (view.cards == null) work("Opening Binder…") {
+            client.checkRevisions()
             view = view.copy(cards = client.list())
         }
     }
@@ -106,7 +119,10 @@ internal fun BinderHost(link: LinkClient, peer: Peer, back: () -> Unit) {
         when (event) {
             BinderEvent.Back -> close()
             BinderEvent.Mine -> if (view.tab != BinderTab.Card) mine()
-            BinderEvent.Friends -> if (view.tab != BinderTab.Friends) collection(true)
+            BinderEvent.Friends -> if (view.tab != BinderTab.Friends) {
+                view = view.copy(cards = null)
+                collection()
+            }
             BinderEvent.Reload -> when (view.tab) {
                 BinderTab.Friends -> collection(true)
                 BinderTab.Detail -> view.selected?.let(::detail)
@@ -134,7 +150,8 @@ internal fun BinderHost(link: LinkClient, peer: Peer, back: () -> Unit) {
             BinderEvent.Motion -> {
                 if (motion != null) view = view.copy(moving = !view.moving,error = null)
                 else work("Making animation…") {
-                    motion = client.animation()
+                    motion = client.animation(forceMotion)
+                    forceMotion = false
                     view = view.copy(moving = true)
                 }
             }

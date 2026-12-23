@@ -59,15 +59,14 @@ internal fun Files(s: HubState, a: Actions) {
                         Panel {
                             waiting.forEachIndexed { index, file ->
                                 if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                                if (file.tune != null) TuneOffer(file,a)
-                                else Item(Icons.AutoMirrored.Outlined.InsertDriveFile,file.name,fileSize(file.bytes),
+                                Item(Icons.AutoMirrored.Outlined.InsertDriveFile,file.name,fileSize(file.bytes),
                                     { a.receive(file.id) }) {
                                     Icon(icons.Download,"Save to Downloads",tint = colors.primary)
                                 }
                             }
                         }
-                        val count = waiting.count { it.tune == null }
-                        if (count > 1) Action("Save all $count files · ${fileSize(waiting.filter { it.tune == null }.sumOf { it.bytes })}",
+                        val count = waiting.size
+                        if (count > 1) Action("Save all $count files · ${fileSize(waiting.sumOf { it.bytes })}",
                             icons.Download,enabled = s.progress == null,onClick = a::receiveAll)
                         if (count > 0) Text("Saves to Downloads → Ryoku Hub",color = colors.onSurfaceVariant,style = type.bodyMedium)
                     }

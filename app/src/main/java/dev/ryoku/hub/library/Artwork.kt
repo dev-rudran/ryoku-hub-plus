@@ -8,6 +8,8 @@ import dev.ryoku.hub.link.LinkException
 import dev.ryoku.hub.link.Peer
 import dev.ryoku.hub.ui.MusicMedia
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.io.ByteArrayOutputStream
@@ -31,9 +33,10 @@ internal class DesktopMedia(private val client: LinkClient, private val peer: Pe
     }
 
     override suspend fun artwork(id: String): ImageBitmap? = slots.withPermit {
-        if (closed || !musicId.matches(id)) return@withPermit null
+        val link = coverLink(id)
+        if (closed || link == null && !musicId.matches(id)) return@withPermit null
         if (cache.containsKey(id)) return@withPermit cache[id]
-        val cover = try {
+        val cover = if (link != null) webCover(link) else try {
             client.onDesktop(peer) {
                 request("music/art/$id", "GET") { input, check ->
                     val out = ByteArrayOutputStream()
@@ -51,9 +54,33 @@ internal class DesktopMedia(private val client: LinkClient, private val peer: Pe
         } catch (_: LinkException) { null }
         if (closed) return@withPermit null
         cache[id] = cover
-        if (cache.size > 24) cache.remove(cache.keys.first())
+        if (cache.size > 48) cache.remove(cache.keys.first())
         cover
     }
+}
+
+internal suspend fun webCover(link: String): ImageBitmap? = runInterruptible(Dispatchers.IO) {
+    try {
+        val connection = java.net.URL(link).openConnection() as javax.net.ssl.HttpsURLConnection
+        try {
+            connection.connectTimeout = 6000
+            connection.readTimeout = 8000
+            connection.instanceFollowRedirects = false
+            if (connection.responseCode != 200) return@runInterruptible null
+            val data = connection.inputStream.use { input ->
+                val out = ByteArrayOutputStream()
+                val buffer = ByteArray(16384)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    if (out.size() + n > 2 * 1024 * 1024) return@runInterruptible null
+                    out.write(buffer, 0, n)
+                }
+                out.toByteArray()
+            }
+            decodeCover(data)
+        } finally { connection.disconnect() }
+    } catch (_: java.io.IOException) { null }
 }
 
 private fun decodeCover(bytes: ByteArray): ImageBitmap? {

@@ -8,8 +8,10 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import dev.ryoku.hub.link.*
 import dev.ryoku.hub.ui.BinderEntry
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -72,17 +74,28 @@ internal fun cameraCard(input: Bitmap): CardImage {
     return CardImage(out.toByteArray(),bmp.asImageBitmap())
 }
 
-internal class BinderClient(private val link: LinkClient, private val peer: Peer) {
+internal class BinderClient(private val link: LinkClient, private val peer: Peer, private val cache: CardCache) {
     private val render = Semaphore(1)
     private val previews = LruCache<String,ImageBitmap>(24)
+    private var revisions: CardRevisions? = null
     fun clearPreviews() = previews.evictAll()
+
+    suspend fun checkRevisions() {
+        revisions = try {
+            link.onHelper(peer) {
+                val data = json("card")
+                val cards = data.getJSONObject("cards")
+                CardRevisions(data.getString("own"),cards.keys().asSequence().associateWith { cards.getString(it) })
+            }
+        } catch (_: LinkException) { null }
+    }
 
     suspend fun list(): List<BinderEntry> = link.onDesktop(peer) {
         request("binder","GET",{ c,_ -> c.readTimeout = 45000 }) { input,_ ->
             val cards = input.json().getJSONArray("cards")
             List(cards.length()) { cards.getJSONObject(it).entry() }
         }
-    }
+    }.also { cards -> withContext(Dispatchers.IO) { cache.keep(cards.mapTo(hashSetOf()) { it.id }) } }
 
     suspend fun collect(bytes: ByteArray): BinderEntry = link.onDesktop(peer) {
         request("binder","POST",write = { c,check ->
@@ -92,25 +105,47 @@ internal class BinderClient(private val link: LinkClient, private val peer: Peer
             c.setFixedLengthStreamingMode(bytes.size)
             c.outputStream.use { check(); it.write(bytes) }
         }) { input, _ -> input.json().entry() }
-    }.also { previews.remove(it.id) }
+    }.also {
+        previews.remove(it.id)
+        checkRevisions()
+    }
 
     private suspend fun Bridge.download(path: String): ByteArray = request("binder/$path","GET",
         { c,_ -> c.readTimeout = 105000 }) { input,check -> input.cardBytes(check) }
 
-    suspend fun still(id: String = "own") = render.withPermit {
-        link.onDesktop(peer) {
-            val data = download(id)
-            CardImage(data,picture(data,2048))
+    /** Reads the phone's copy unless the card changed on the computer or [force] asks for a new one. */
+    private suspend fun fetch(id: String, moving: Boolean = false, force: Boolean = false): ByteArray {
+        val name = if (moving) id + "gif" else id
+        val revision = revisions?.of(id)
+        if (!force) {
+            val saved = withContext(Dispatchers.IO) { cache.read(name) }
+            if (saved.current(revision)) return saved!!.bytes
         }
+        return link.onDesktop(peer) { download(if (moving) "$id?format=gif" else id) }
+            .also { withContext(Dispatchers.IO) { cache.write(name,revision.orEmpty(),it) } }
     }
+
+    private suspend fun decode(data: ByteArray) = withContext(Dispatchers.Default) { CardImage(data,picture(data,2048)) }
+
+    suspend fun savedOwn(): CardImage? = withContext(Dispatchers.IO) { cache.read("own") }?.let {
+        try { decode(it.bytes) } catch (_: java.io.IOException) { null }
+    }
+
+    suspend fun ownChanged(): Boolean {
+        val saved = withContext(Dispatchers.IO) { cache.read("own") }
+        return !saved.current(revisions?.own)
+    }
+
+    suspend fun still(id: String = "own", force: Boolean = false) = render.withPermit { decode(fetch(id,force = force)) }
 
     suspend fun preview(id: String): ImageBitmap = previews.get(id) ?: render.withPermit {
-        previews.get(id) ?: link.onDesktop(peer) { picture(download(id),540) }.also { previews.put(id,it) }
+        previews.get(id) ?: fetch(id).let { data -> withContext(Dispatchers.Default) { picture(data,540) } }
+            .also { previews.put(id,it) }
     }
 
-    suspend fun animation() = render.withPermit {
-        link.onDesktop(peer) {
-            val raw = download("own?format=gif")
+    suspend fun animation(force: Boolean = false) = render.withPermit {
+        val raw = fetch("own",moving = true,force = force)
+        withContext(Dispatchers.Default) {
             val animation = ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(raw))) { _,info,_ ->
                 if (info.size.width > 2048 || info.size.height > 2880) throw LinkException("This animation is too large.")
             } as? AnimatedImageDrawable ?: throw LinkException("Couldn’t play this animation.")

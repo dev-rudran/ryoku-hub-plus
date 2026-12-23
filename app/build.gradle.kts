@@ -1,16 +1,8 @@
-import java.util.Properties
-
 plugins {
     id("com.android.application")
     kotlin("android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
-
-// Desktop-app OAuth client for the browser sign-in fallback; empty disables it.
-val googleClientId = (findProperty("ryokuGoogleClientId") as? String)
-    ?: rootProject.file("local.properties").takeIf { it.exists() }?.let { file ->
-        Properties().apply { file.inputStream().use { load(it) } }.getProperty("ryokuGoogleClientId")
-    }.orEmpty()
 
 android {
     namespace = "dev.ryoku.hub"
@@ -21,8 +13,6 @@ android {
         targetSdk = 36
         versionCode = 67
         versionName = "0.34.8"
-        buildConfigField("String","GOOGLE_DESKTOP_CLIENT_ID",
-            "\"${googleClientId.replace("\\","\\\\").replace("\"","\\\"")}\"")
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -49,13 +39,7 @@ android {
 kotlin { compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
 
 dependencies {
-    implementation("com.google.android.gms:play-services-auth:22.0.0")
     implementation(project(":shared"))
-    implementation("androidx.media3:media3-exoplayer:1.11.1")
-    implementation("androidx.media3:media3-exoplayer-hls:1.11.1")
-    implementation("androidx.media3:media3-session:1.11.1")
-    implementation("androidx.media3:media3-ui-compose:1.11.1")
-    implementation("androidx.media3:media3-inspector:1.11.1")
     implementation("androidx.activity:activity-compose:1.11.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.4")
     implementation("androidx.core:core-ktx:1.17.0")

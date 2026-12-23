@@ -5,8 +5,8 @@ import android.net.Uri
 import androidx.compose.runtime.*
 import androidx.lifecycle.*
 import dev.ryoku.hub.link.*
-import dev.ryoku.hub.music.TunePlayer
-import dev.ryoku.hub.ryotunes.youtube.sharedYouTubeLink
+import dev.ryoku.hub.ryotunes.widget.RyoWidget
+import dev.ryoku.hub.wallpaper.WallpaperController
 import dev.ryoku.hub.library.*
 import dev.ryoku.hub.kit.KitController
 import dev.ryoku.hub.input.PadController
@@ -59,6 +59,7 @@ class HubModel(app: Application, saved: SavedStateHandle) : AndroidViewModel(app
         state = state.copy(music = music)
     }
 
+    internal val wallpapers = WallpaperController(app,viewModelScope,client,{ peer }) { refresh() }
     private val tools = KitController(viewModelScope,client) { state = state.copy(kit = it) }
     private val pointer = PadController(viewModelScope,client) { state = state.copy(pad = it) }
     internal val updater = HubUpdater(app,viewModelScope,client) { state = state.copy(release = it) }
@@ -113,14 +114,13 @@ class HubModel(app: Application, saved: SavedStateHandle) : AndroidViewModel(app
         pointer.update(peer,foreground && d?.input == true &&
             (state.page == Page.Trackpad || (state.page == Page.Viewer && d.screen)))
         if (d == null) updater.update(null,null)
-        val desktopPage = state.page == Page.DesktopMusic ||
-            (state.page == Page.RyoTunes && state.desktopControl)
-        library.update(peer,foreground && desktopPage && state.desktop != null,
+        library.update(peer,foreground && state.page == Page.RyoTunes && state.desktop != null,
             state.desktop?.music == true,locked = state.desktop?.locked == true)
         val p = peer
         val current = if (p != null && d != null && d.music && d.track.isNotEmpty())
             Triple(p.id,d.track,d.artist) else null
         if (current == track) return
+        RyoWidget.refresh(getApplication())
         sleeve?.cancel()
         state = state.copy(cover = null)
         track = current
@@ -143,29 +143,13 @@ class HubModel(app: Application, saved: SavedStateHandle) : AndroidViewModel(app
             try { peers = client.peers() } catch (e: LinkException) { notice(e.message) }
             val selected = peers.find { it.id == target } ?: peers.find { it.id == prefs.getString("selected",null) } ?: peers.firstOrNull()
             val initial = peers.isEmpty() && !prefs.getBoolean("started",false)
-            val standalone = peers.isEmpty() && prefs.getBoolean("listen",false)
-            state = state.copy(ready = true,page = if (standalone) Page.RyoTunes else if (initial) Page.Welcome else Page.Home,
-                onboarding = initial && !standalone,computers = peers.map { it.entry() })
+            state = state.copy(ready = true,page = if (initial) Page.Welcome else Page.Home,
+                onboarding = initial,computers = peers.map { it.entry() })
             choose(selected)
-            destination?.let { if (selected != null || it == Page.RyoTunes) open(it) }
+            destination?.let { if (selected != null) open(it) }
             if (photo.ready && selected != null && photo.owner == selected.id) cameraResult(true)
             viewModelScope.launch { publishComputers(app,peers) }
-            viewModelScope.launch(Dispatchers.IO) {
-                photo.clean()
-                TunePlayer.cleanup(app)
-            }
-        }
-        viewModelScope.launch {
-            TunePlayer.state.collect { playback ->
-                playback.error?.let {
-                    notice(it)
-                    TunePlayer.clearError()
-                }
-                val current = if (playback.peerId == null) null else LocalPlayback(
-                    Song(playback.title,playback.artist,playback.positionMs),
-                    playback.durationMs,playback.playing,playback.preparing)
-                state = state.copy(playback = current)
-            }
+            viewModelScope.launch(Dispatchers.IO) { photo.clean() }
         }
         viewModelScope.launch {
             var lastServiceId: String? = null
@@ -209,16 +193,9 @@ class HubModel(app: Application, saved: SavedStateHandle) : AndroidViewModel(app
         }
         if (page == Page.Binder && state.page != Page.Binder) binderOrigin = state.page
         if (page == Page.Network && state.page != Page.Network) networkOrigin = state.page
-        if (page == Page.RyoTunes && state.selected == null) prefs.edit().putBoolean("listen",true).apply()
         if (page == Page.Home) prefs.edit().putBoolean("started",true).apply()
-        state = state.copy(page = page,desktopControl = false,
+        state = state.copy(page = page,
             onboarding = state.onboarding && (page < Page.Home || page == Page.Network), notice = null)
-        updateSections()
-    }
-
-    override fun controlDesktop() {
-        open(Page.RyoTunes)
-        state = state.copy(desktopControl = true)
         updateSections()
     }
 
@@ -226,13 +203,7 @@ class HubModel(app: Application, saved: SavedStateHandle) : AndroidViewModel(app
         if (state.pairing) return
         if (state.page == Page.Pair && pairOrigin == Page.RyoTunes && !externalShare && state.share != null)
             dismissShare()
-        if (state.page == Page.RyoTunes && state.desktopControl) {
-            if (state.music.playlist != null) return music(MusicEvent.Back)
-            state = state.copy(desktopControl = false)
-            updateSections()
-            return
-        }
-        if (state.page == Page.DesktopMusic && state.music.playlist != null) return music(MusicEvent.Back)
+        if (state.page == Page.RyoTunes && state.music.nested) return music(MusicEvent.Back)
         if (state.page == deskTool) return open(Page.Desk)
         open(when (state.page) {
             Page.Appearance -> if (state.onboarding) Page.Welcome else Page.Settings
@@ -328,7 +299,6 @@ class HubModel(app: Application, saved: SavedStateHandle) : AndroidViewModel(app
                     updateSections()
                     if (e.code == 401) {
                         conversations.clear()
-                        if (TunePlayer.state.value.peerId == p.id) stopSong()
                         break
                     }
                 }
@@ -367,7 +337,6 @@ class HubModel(app: Application, saved: SavedStateHandle) : AndroidViewModel(app
         if (transfer?.isActive == true) return notice("Finish the transfer first.")
         val current = peers.find { it.id == id } ?: return
         run {
-            if (TunePlayer.state.value.peerId == id) stopSong()
             client.forget(current)
             peers = peers - current
             StayConnected.pairingsChanged()
@@ -459,7 +428,7 @@ class HubModel(app: Application, saved: SavedStateHandle) : AndroidViewModel(app
         target = id
         if (!state.ready) return
         if (id != null && peers.any { it.id == id } && id != peer?.id) select(id)
-        if (peer != null || page == Page.RyoTunes) open(page)
+        if (peer != null) open(page)
         refresh()
     }
 
@@ -568,56 +537,6 @@ class HubModel(app: Application, saved: SavedStateHandle) : AndroidViewModel(app
         }
     }
 
-    override fun playHere(id: String) {
-        val current = state.desktop ?: return
-        val file = current.inbox.firstOrNull { it.id == id } ?: return
-        val song = file.tune ?: return
-        if (!current.controls) return notice("Allow playback controls in Super + K → Phone.")
-        if (TunePlayer.state.value.transferId == id) return
-        val app = getApplication<dev.ryoku.hub.ryotunes.HubApp>()
-        if (song.youtubeId.isNotBlank()) {
-            transfer { p, _ ->
-                val link = "https://music.youtube.com/watch?v=${song.youtubeId}"
-                val track = RyoTrack("youtube:${song.youtubeId}",link,song.title,song.artist,
-                    art = "https://i.ytimg.com/vi/${song.youtubeId}/hqdefault.jpg",link = link)
-                state = state.copy(transferLabel = "Getting ${song.title} ready")
-                app.player.acceptDesktop(track,song.positionMs) {
-                    if (!foreground || p != peer) throw LinkException("Return to Hub to switch devices.")
-                    client.pauseTune(p,id)
-                }
-                open(Page.RyoTunes)
-                try { client.finishTune(p,id) } catch (_: java.io.IOException) { }
-                "Playing on this phone"
-            }
-            return
-        }
-        transfer { p, progress ->
-            val audio = try {
-                withContext(Dispatchers.IO) { TunePlayer.file(app,id) }
-            } catch (_: IllegalStateException) {
-                throw LinkException("Check available space on your phone.")
-            }
-            var started = false
-            try {
-                val track = Track(song.title,song.artist,song.positionMs)
-                client.cacheSong(p,RemoteFile(id,file.name,file.bytes,track),audio,progress)
-                if (!foreground) throw LinkException("Return to Hub and tap Play to switch devices.")
-                app.player.stop()
-                TunePlayer.start(app,audio,song.title,song.artist,p.id,id,song.positionMs)
-                started = true
-                "Switching to this phone…"
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: IllegalStateException) {
-                throw LinkException("Open Hub to start playing on this phone.")
-            } finally { if (!started) audio.delete() }
-        }
-    }
-
-    override fun toggleSong() { TunePlayer.toggle(getApplication()) }
-    override fun seekSong(positionMs: Long) { TunePlayer.seek(getApplication(),positionMs) }
-    override fun stopSong() { TunePlayer.stop(getApplication()) }
-
     override fun control(action: String,value: Int) {
         val p = peer ?: return
         run {
@@ -627,7 +546,7 @@ class HubModel(app: Application, saved: SavedStateHandle) : AndroidViewModel(app
         }
     }
 
-    fun offer(files: List<Uri>, text: String?, external: Boolean = true, song: RyoTrack? = null) {
+    fun offer(files: List<Uri>, text: String?, external: Boolean = true) {
         if (files.any { !it.externalContent(getApplication()) }) return notice("Choose files from the system picker.")
         if (state.progress != null || state.share != null) return notice("Finish the current transfer first.")
         pending = files
@@ -639,12 +558,11 @@ class HubModel(app: Application, saved: SavedStateHandle) : AndroidViewModel(app
         }
         externalShare = external
         state = state.copy(share = description,shareText = pendingText != null,notice = null,
-            sharedMusic = if (external) pendingText?.let(::sharedYouTubeLink) else null)
+            sharedMusic = if (external) pendingText?.takeIf { sharedVideo(it) != null } else null)
         if (files.isNotEmpty()) preparingShare = viewModelScope.launch {
             val previews = getApplication<Application>().previewFiles(files)
             if (pending === files) {
-                val track = song?.takeIf { files.singleOrNull()?.toString() == it.uri }
-                state = state.copy(outgoing = if (track == null) previews else listOf(previews.single().copy(song = track)))
+                state = state.copy(outgoing = previews)
             }
         }
         if (state.ready && state.selected == null && !state.onboarding) open(Page.Pair)
@@ -664,13 +582,13 @@ class HubModel(app: Application, saved: SavedStateHandle) : AndroidViewModel(app
         }
     }
 
-    fun takeSharedMusic(): String? {
-        if (state.progress != null) return null
-        val link = state.sharedMusic ?: return null
+    override fun openSharedMusic() {
+        if (state.progress != null) return
+        val link = state.sharedMusic ?: return
         externalShare = false
         finishShare(null)
+        music(MusicEvent.Shared(link))
         open(Page.RyoTunes)
-        return link
     }
 
     override fun dismissShare() { if (state.progress == null) finishShare(null) }
@@ -762,7 +680,7 @@ class HubModel(app: Application, saved: SavedStateHandle) : AndroidViewModel(app
 
     override fun receive(id: String) = saveFiles(state.desktop?.inbox.orEmpty().filter { it.id == id })
 
-    override fun receiveAll() = saveFiles(state.desktop?.inbox.orEmpty().filter { it.tune == null })
+    override fun receiveAll() = saveFiles(state.desktop?.inbox.orEmpty())
 
     private fun saveFiles(files: List<Incoming>) {
         if (files.isEmpty()) return

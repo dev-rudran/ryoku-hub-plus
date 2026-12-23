@@ -60,6 +60,11 @@ internal class PeerStore private constructor(context: Context) {
         return connections.getOrPut(saved.id to address) { Bridge(address, saved.port, saved.pin, token, ::power) }
     }
 
+    @Synchronized fun helper(peer: Peer): Bridge {
+        val (saved, token) = stored(peer)
+        return Bridge(saved.host, HELPER_PORT, saved.pin, token)
+    }
+
     @Synchronized fun connected(peer: Peer, host: String, advertised: List<String>) {
         val (saved, token) = stored(peer)
         val routes = verifiedRoutes(host, advertised.ifEmpty { addresses(peer) })

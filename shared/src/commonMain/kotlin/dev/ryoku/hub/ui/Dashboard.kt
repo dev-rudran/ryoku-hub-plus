@@ -61,7 +61,7 @@ internal fun Player(d: Desktop, cover: ImageBitmap?, a: Actions, full: Boolean =
         Column(Modifier.padding(10.dp),horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).clip(form.panel).clickable(onClickLabel = "Open RyoTunes") {
-                    a.controlDesktop()
+                    a.open(Page.RyoTunes)
                 },verticalAlignment = Alignment.CenterVertically) {
                     Album(Modifier.size(64.dp),cover)
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {

@@ -66,10 +66,6 @@ internal fun Welcome(a: Actions) {
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Action("Pair a computer", icons.QrCodeScanner) { a.open(Page.Pair) }
                 TextButton({ a.open(Page.Network) }) { Text("Connect over Tailscale", color = Ivory) }
-                TextButton({ a.open(Page.RyoTunes) }) {
-                    Icon(icons.Headphones,null,Modifier.size(19.dp))
-                    Text("Open RyoTunes on this phone",Modifier.padding(start = 8.dp))
-                }
             }
         }
     }
