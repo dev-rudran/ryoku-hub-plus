@@ -27,6 +27,17 @@ This is an unofficial build. The original app and its design belong to the Ryoku
 - The home screen widget controls the computer too. It refreshes when you tap it, when the song changes while Hub+ is open, and about every 30 minutes.
 - Playback, downloads, local files and radio on the phone are gone. Use the original app if you want those.
 
+**RyoManager on the phone**
+- Open **Control → RyoManager** for live processor, memory, graphics and network graphs, thread load and system details.
+- **Processes** groups everything by app. Search, sort by CPU or memory, and tap an app to see what it runs.
+- Swipe a row left and tap **Kill**, then confirm. If it won't close, you can force it to stop.
+- Rows with a lock can't be ended from the phone. They belong to the system or keep your desktop running.
+- The desktop RyoManager doesn't open for this. The helper takes readings only while the page is on screen.
+
+**Gyroscope pointer**
+- In **Control → Trackpad**, hold **Hold to use gyroscope** and turn or tilt the phone to move the pointer. Let go to stop. The trackpad itself works as before.
+- Pointer movement keeps one connection open, so the trackpad is smoother too.
+
 Everything else works as it does in Ryoku Hub 0.34.8.
 
 ## Install
@@ -37,7 +48,7 @@ Everything else works as it does in Ryoku Hub 0.34.8.
 
 ### The helper
 
-Ryoku's phone service can't list wallpapers, tell when a card changed or search RyoTunes. A small helper adds that. The wallpaper picker and RyoTunes search, queue and downloads need it. The rest of the app works without it.
+Ryoku's phone service can't list wallpapers, tell when a card changed, search RyoTunes or list processes. A small helper adds that. The wallpaper picker, RyoManager and RyoTunes search, queue and downloads need it. The rest of the app works without it.
 
 From the release:
 
