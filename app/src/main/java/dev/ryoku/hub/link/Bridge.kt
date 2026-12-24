@@ -48,8 +48,10 @@ internal class Bridge(val host: String, private val port: Int, pin: String, priv
         init(null, arrayOf(trust), null)
     }.socketFactory
 
-    suspend fun json(path: String, body: JSONObject? = null, method: String = if (body == null) "GET" else "POST") =
-        request(path, method, write = { connection, _ ->
+    /** With [keep] the connection stays open for the next request, which spares pointer input a handshake each time. */
+    suspend fun json(path: String, body: JSONObject? = null, method: String = if (body == null) "GET" else "POST",
+                     keep: Boolean = false) =
+        request(path, method, keep = keep, write = { connection, _ ->
             if (body != null) {
                 val bytes = body.toString().toByteArray()
                 connection.doOutput = true
@@ -96,12 +98,14 @@ internal class Bridge(val host: String, private val port: Int, pin: String, priv
         path: String,
         method: String,
         write: (HttpsURLConnection, () -> Unit) -> Unit = { _, _ -> },
+        keep: Boolean = false,
         read: (InputStream, () -> Unit) -> T
     ): T = suspendCancellableCoroutine { task ->
         val connection = connection(path,method)
         task.invokeOnCancellation {
             Dispatchers.IO.dispatch(EmptyCoroutineContext) { connection.disconnect() }
         }
+        var finished = false
         val check = { if (!task.isActive) throw kotlinx.coroutines.CancellationException() }
         try {
             check()
@@ -118,11 +122,13 @@ internal class Bridge(val host: String, private val port: Int, pin: String, priv
                     else -> message?.takeIf { it.isNotBlank() }?.take(180) ?: "The computer couldn’t finish that request."
                 }, code)
             }
-            task.resume(connection.inputStream.use { read(it, check) })
+            val result = connection.inputStream.use { read(it, check) }
+            finished = true
+            task.resume(result)
         } catch (error: Exception) {
             task.resumeWithException(error)
         } finally {
-            connection.disconnect()
+            if (!keep || !finished) connection.disconnect()
         }
     }
 }

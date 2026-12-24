@@ -49,13 +49,14 @@ internal fun Trackpad(s: HubState, a: Actions) {
             }
         }
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-            val tall = maxHeight >= 165.dp
+            val tall = maxHeight >= if (a.canAim) 240.dp else 165.dp
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (tall) TouchSurface(Modifier.fillMaxWidth().weight(1f),desktop.name,a::pad)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ClickButton(false,a)
                     ClickButton(true,a)
                 }
+                if (a.canAim) AimButton(a::aim)
             }
         }
         key(s.selected?.id) { TypeOnComputer(desktop.name,s.pad,focus,a::pad) }

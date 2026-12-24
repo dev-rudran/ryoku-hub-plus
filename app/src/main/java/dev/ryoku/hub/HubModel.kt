@@ -68,6 +68,8 @@ class HubModel(app: Application, saved: SavedStateHandle) : AndroidViewModel(app
     private var pairOrigin = Page.Home
     private var deskTool: Page? = null
     private var binderOrigin = Page.Home
+    private var systemOrigin = Page.Remote
+    internal val system = dev.ryoku.hub.system.SystemController(viewModelScope,client)
 
     override fun kit(event: KitEvent) = tools.dispatch(event)
     override fun pad(event: PadEvent) = pointer.dispatch(event)
@@ -113,6 +115,8 @@ class HubModel(app: Application, saved: SavedStateHandle) : AndroidViewModel(app
         tools.update(peer,foreground && state.page == Page.Kit && d != null,d?.downloads == true,bots = false)
         pointer.update(peer,foreground && d?.input == true &&
             (state.page == Page.Trackpad || (state.page == Page.Viewer && d.screen)))
+        // A dropped status check is brief. Keep the readings unless the page or computer changes.
+        system.update(peer,foreground && state.page == Page.System)
         if (d == null) updater.update(null,null)
         library.update(peer,foreground && state.page == Page.RyoTunes && state.desktop != null,
             state.desktop?.music == true,locked = state.desktop?.locked == true)
@@ -192,6 +196,7 @@ class HubModel(app: Application, saved: SavedStateHandle) : AndroidViewModel(app
             pairOrigin = origin
         }
         if (page == Page.Binder && state.page != Page.Binder) binderOrigin = state.page
+        if (page == Page.System && state.page != Page.System) systemOrigin = state.page
         if (page == Page.Network && state.page != Page.Network) networkOrigin = state.page
         if (page == Page.Home) prefs.edit().putBoolean("started",true).apply()
         state = state.copy(page = page,
@@ -209,6 +214,7 @@ class HubModel(app: Application, saved: SavedStateHandle) : AndroidViewModel(app
             Page.Appearance -> if (state.onboarding) Page.Welcome else Page.Settings
             Page.Network -> networkOrigin
             Page.Binder -> binderOrigin
+            Page.System -> systemOrigin
             Page.About -> Page.Settings
             Page.Viewer -> Page.Mirror
             Page.Mirror, Page.Trackpad, Page.Desk -> Page.Remote

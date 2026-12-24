@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """End-to-end check of hubplus-helper against throwaway state and a fake RyoTunes."""
+import contextlib
 import hashlib
 import http.client
 import importlib.machinery
@@ -17,6 +18,15 @@ import unittest
 
 HERE = pathlib.Path(__file__).parent
 TOKEN = "t" * 43
+
+
+class Stop:
+    """Popen waits for its process on exit, so a failed check would otherwise hang."""
+    def __init__(self, process):
+        self.process = process
+
+    def close(self):
+        self.process.kill()
 
 
 class HelperTest(unittest.TestCase):
@@ -149,6 +159,47 @@ class HelperTest(unittest.TestCase):
         final = self.ask("card")[1]
         self.assertEqual(after["own"], final["own"])
         self.assertEqual(["0123456789abcdef"], list(final["cards"]))
+
+    def member(self, pid):
+        time.sleep(.6)  # Readings closer together than this are shared.
+        rows = [m for g in self.ask("system")[1]["groups"] for m in g["members"] if m["pid"] == pid]
+        return rows[0] if rows else None
+
+    def test_system_reading(self):
+        code, data = self.ask("system")
+        self.assertEqual(200, code)
+        self.assertGreater(data["memory"]["total"], data["memory"]["used"])
+        self.assertTrue(0 <= data["cpu"] <= 100)
+        self.assertEqual(os.cpu_count(), len(data["cores"]))
+        self.assertTrue({g["kind"] for g in data["groups"]} <= {"apps", "background", "system"})
+        self.share(controls=False)
+        self.assertEqual(403, self.ask("system")[0])
+        self.assertEqual(403, self.ask("system/end", {"processes": [[1, 1]]})[0])
+        self.share()
+
+    def test_ending_a_process(self):
+        with subprocess.Popen(["sleep", "300"]) as polite, contextlib.closing(Stop(polite)):
+            row = self.member(polite.pid)
+            self.assertEqual(200, self.ask("system/end", {"processes": [[polite.pid, row["start"] + 1]]})[0])
+            self.assertIsNone(polite.poll(), "Another start time is another process")
+            self.assertEqual((200, {"left": []}), self.ask("system/end", {"processes": [[polite.pid, row["start"]]]}))
+            self.assertEqual(-15, polite.wait(2))
+        with subprocess.Popen(["python3", "-c", "import signal,time; signal.signal(15, signal.SIG_IGN); print(1, flush=True); time.sleep(300)"],
+                              stdout=subprocess.PIPE) as stubborn, contextlib.closing(Stop(stubborn)):
+            stubborn.stdout.readline()
+            target = [[stubborn.pid, self.member(stubborn.pid)["start"]]]
+            self.assertEqual({"left": target}, self.ask("system/end", {"processes": target})[1])
+            self.assertIsNone(stubborn.poll())
+            self.assertEqual({"left": []}, self.ask("system/end", {"processes": target, "force": True})[1])
+            self.assertEqual(-9, stubborn.wait(2))
+
+    def test_the_desktop_is_guarded(self):
+        start = int(pathlib.Path("/proc/1/stat").read_text().rpartition(") ")[2].split()[19])
+        code, reply = self.ask("system/end", {"processes": [[1, start]], "force": True})
+        self.assertEqual(409, code)
+        self.assertIn("system", reply["error"])
+        for body in ({}, {"processes": []}, {"processes": [["1", start]]}, {"processes": [[1]]}, {"processes": "all"}):
+            self.assertEqual(400, self.ask("system/end", body)[0])
 
     def test_public_search_rows(self):
         loader = importlib.machinery.SourceFileLoader("helper", str(HERE / "hubplus-helper"))

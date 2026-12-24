@@ -46,7 +46,7 @@ internal class PadController(
             while (isActive) {
                 val next = pending.remove() ?: break
                 val error = try {
-                    withTimeout(2400) { client.onDesktop(peer) { json("input", next.body()) } }
+                    withTimeout(2400) { client.onDesktop(peer) { json("input", next.body(), keep = next is PadEvent.Motion) } }
                     null
                 } catch (_: TimeoutCancellationException) {
                     "Input timed out. Check the computer before trying again."

@@ -49,7 +49,7 @@ internal fun Home(s: HubState, a: Actions) {
                 if (d.clipboard) ClipBar(s,a)
                 BinderLink { a.open(Page.Binder) }
                 if (d.controls && d.track.isNotBlank()) Player(d,s.cover,a)
-                d.vitals?.let { key(s.selected) { Meters(it) } }
+                d.vitals?.let { key(s.selected) { Meters(it) { a.open(Page.System) } } }
                 if (d.controls) Volume(d,a)
                 if (d.files && !s.connected) StayConnected(a)
                 if (!d.files && !d.clipboard && !d.controls && !d.binder && d.vitals == null) {

@@ -89,6 +89,9 @@ internal fun Remote(s: HubState, a: Actions) {
             }
         }
         RemoteTools(d,a)
+        if (d?.controls == true) Panel {
+            Item(icons.MonitorHeart,"RyoManager","Live system stats and running apps",{ a.open(Page.System) })
+        }
         if (d == null) ConnectionHint(s,a)
         else if (!d.controls) Panel { Item(icons.Lock, "Controls paused", "On the computer, open Super + K → Phone. Enable Desktop controls and, if needed, Allow controls while locked for this phone.") }
         else {

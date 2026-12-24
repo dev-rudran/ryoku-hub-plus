@@ -24,6 +24,7 @@ import dev.ryoku.hub.ui.*
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 
 class MainActivity : ComponentActivity() {
+    private val gyro by lazy { dev.ryoku.hub.input.GyroMouse(this,model::pad) }
     private val model by viewModels<HubModel>()
     private val camera = registerForActivityResult(RequestPermission()) { model.cameraAllowed(it) }
     private val notify = registerForActivityResult(RequestPermission()) { model.connectionAllowed(it) }
@@ -95,6 +96,9 @@ class MainActivity : ComponentActivity() {
         val actions = object : Actions, HubActions by model {
             override val desk = dev.ryoku.hub.desk.AndroidDesk(this@MainActivity,model)
             override val wallpapers: Wallpapers get() = model.wallpapers
+            override val system: SystemMonitor get() = model.system
+            override val canAim: Boolean get() = gyro.available
+            override fun aim(active: Boolean) = if (active) gyro.start() else gyro.stop()
             override fun openSharedMusic() {
                 model.openSharedMusic()
                 setIntent(Intent(this@MainActivity,MainActivity::class.java))
@@ -270,6 +274,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        gyro.stop()
         model.visible(false)
         super.onStop()
     }

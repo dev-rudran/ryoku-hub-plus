@@ -24,7 +24,7 @@ private fun percent(value: Long, total: Long) =
     if (total <= 0) -1 else (100.0 * value / total).toInt().coerceIn(0,100)
 
 @Composable
-internal fun Meters(stats: Vitals) {
+internal fun Meters(stats: Vitals, manage: (() -> Unit)? = null) {
     var expanded by remember { mutableStateOf(false) }
     val memory = percent(stats.memoryUsed,stats.memoryTotal)
     val disk = percent(stats.diskUsed,stats.diskTotal)
@@ -47,6 +47,7 @@ internal fun Meters(stats: Vitals) {
             Column(Modifier.fillMaxWidth().padding(top = 18.dp),verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (memory >= 0) Resource("RAM in use", gb(stats.memoryUsed) + " / " + gb(stats.memoryTotal))
                 if (disk >= 0) Resource("Free on disk",gb(stats.diskTotal-stats.diskUsed) + " / " + gb(stats.diskTotal))
+                if (manage != null) FilledTonalButton(manage,shape = form.action) { Text("Open RyoManager") }
             }
         }
     }
