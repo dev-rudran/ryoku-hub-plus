@@ -9,7 +9,7 @@ This is an unofficial build. The original app and its design belong to the Ryoku
 ## What Hub+ changes
 
 **Wallpaper picker**
-- Open the wallpaper on the home screen and tap **Change wallpaper**. A dock slides up with everything in Ryogami, still and live. Live ones carry a badge.
+- Tap the open wallpaper area on the home screen, above or beside the computer's name, then **Change wallpaper**. A dock slides up with everything in Ryogami, still and live. Live ones carry a badge.
 - Tap one to set it. The dock stays open so you can try a few.
 - Thumbnails are kept on the phone. Only wallpapers you add, change or remove are synced again.
 
@@ -34,6 +34,13 @@ This is an unofficial build. The original app and its design belong to the Ryoku
 - Rows with a lock can't be ended from the phone. They belong to the system or keep your desktop running.
 - The desktop RyoManager doesn't open for this. The helper takes readings only while the page is on screen.
 
+**Power page**
+- Tap the power icon on the home screen. **Sleep**, **Restart** and **Shut down** act only after you hold them until they fill.
+- Sleep locks the screen first, the way Ryoku does it.
+- **Shutdown timer** opens a knob. One turn is an hour, up to 12 hours. Hold to start or cancel.
+- The timer runs on the computer, so it still goes off if the phone disconnects. It pauses while the computer sleeps.
+- To use this page while the computer is locked, turn on **Allow controls while locked** for the phone in **Super+K → Phone**. This needs a Ryoku version that has that switch.
+
 **Gyroscope pointer**
 - In **Control → Trackpad**, hold **Hold to use gyroscope** and turn or tilt the phone to move the pointer. Let go to stop. The trackpad itself works as before.
 - Pointer movement keeps one connection open, so the trackpad is smoother too.
@@ -48,7 +55,7 @@ Everything else works as it does in Ryoku Hub 0.34.8.
 
 ### The helper
 
-Ryoku's phone service can't list wallpapers, tell when a card changed, search RyoTunes or list processes. A small helper adds that. The wallpaper picker, RyoManager and RyoTunes search, queue and downloads need it. The rest of the app works without it.
+Ryoku's phone service can't list wallpapers, tell when a card changed, search RyoTunes, list processes or turn the computer off. A small helper adds that. The wallpaper picker, RyoManager, the power page and RyoTunes search, queue and downloads need it. The rest of the app works without it.
 
 From the release:
 
@@ -70,7 +77,7 @@ It doesn't change Ryoku or get in the way of its updates:
 
 - It adds three files of its own: `~/.local/bin/hubplus-helper`, and `hubplus.socket` and `hubplus.service` in `~/.config/systemd/user`.
 - systemd starts it when the phone asks for something. It stops after about 45 seconds without a request.
-- It reads Ryoku's pairing record and never writes to it. Only paired phones get an answer, over the same pinned certificate, and only while the desktop is unlocked.
+- It reads Ryoku's pairing record and never writes to it. Only paired phones get an answer, over the same pinned certificate, and only while the desktop is unlocked. The power page can also work while it's locked if you allow that phone.
 - The switches in **Super+K → Phone** apply to it as well.
 - It listens on TCP port 47620 and refuses addresses outside your LAN or Tailscale. If you run a firewall, allow that port from your phone.
 
