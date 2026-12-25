@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Install or update the Hub+ helper from the latest release:
+#   curl -fsSL https://raw.githubusercontent.com/dev-rudran/ryoku-hub-plus/hub-plus/bin/get-helper | bash
+# Remove it by adding: -s -- --remove
+set -euo pipefail
+
+# Everything runs from main, so a download that breaks off halfway does nothing.
+main() {
+    local repo=https://github.com/dev-rudran/ryoku-hub-plus
+    local tool latest version archive work state
+
+    if [[ $EUID -eq 0 ]]; then
+        echo "Run this as your normal user, without sudo." >&2
+        exit 1
+    fi
+    if [[ $# -gt 1 || ( $# -eq 1 && $1 != --remove ) ]]; then
+        echo "Usage: get-helper [--remove]" >&2
+        exit 2
+    fi
+    for tool in curl tar sha256sum systemctl; do
+        command -v "$tool" >/dev/null || { echo "This needs $tool." >&2; exit 1; }
+    done
+
+    latest="$(curl -fsS --proto '=https' --retry 2 -o /dev/null -w '%{redirect_url}' "$repo/releases/latest")" || {
+        echo "Can't reach GitHub. Check your connection and try again." >&2
+        exit 1
+    }
+    version="${latest##*/v}"
+    if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        echo "Couldn't find the latest Hub+ release." >&2
+        exit 1
+    fi
+
+    archive="hub-plus-helper-$version.tar.gz"
+    work="$(mktemp -d)"
+    # shellcheck disable=SC2064  # work is local, so expand it now.
+    trap "rm -rf -- '$work'" EXIT
+    echo "Downloading the Hub+ $version helper..."
+    curl -fsSL --proto '=https' --retry 2 -o "$work/$archive" "$repo/releases/download/v$version/$archive"
+    curl -fsSL --proto '=https' --retry 2 -o "$work/SHA256SUMS" "$repo/releases/download/v$version/SHA256SUMS"
+    if ! (cd "$work" && grep -F "  $archive" SHA256SUMS | sha256sum --check --strict --status); then
+        echo "The download doesn't match its checksum. Nothing was changed." >&2
+        exit 1
+    fi
+    tar -xzf "$work/$archive" -C "$work"
+
+    if [[ ${1:-} == --remove ]]; then
+        "$work/hub-plus-helper/bin/install-helper" --remove
+        return
+    fi
+    state=Installed
+    if [[ -f $HOME/.local/bin/hubplus-helper ]]; then state=Updated; fi
+    if cmp -s "$work/hub-plus-helper/helper/hubplus-helper" "$HOME/.local/bin/hubplus-helper"; then state="Already up to date:"; fi
+    "$work/hub-plus-helper/bin/install-helper" >/dev/null
+    echo "$state Hub+ helper $version. It starts when the phone asks and stops when idle."
+}
+
+main "$@"

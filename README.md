@@ -51,27 +51,27 @@ Everything else works as it does in Ryoku Hub 0.34.8.
 
 1. Install `Ryoku-Hub-Plus-<version>.apk` from the [latest release](https://github.com/dev-rudran/ryoku-hub-plus/releases/latest).
 2. On the computer, press **Super+K → Phone**, start sharing and scan the pairing code in Hub+. The original app keeps its own pairing.
-3. Install the helper on the computer.
+3. Install [the helper](#the-helper) on the computer. Run its command again whenever you update the app.
 
 ### The helper
 
 Ryoku's phone service can't list wallpapers, tell when a card changed, search RyoTunes, list processes or turn the computer off. A small helper adds that. The wallpaper picker, RyoManager, the power page and RyoTunes search, queue and downloads need it. The rest of the app works without it.
 
-From the release:
+Install it on the computer with one command. Run the same command again to update it:
 
 ```sh
-tar -xzf hub-plus-helper-<version>.tar.gz
-hub-plus-helper/bin/install-helper
+curl -fsSL https://raw.githubusercontent.com/dev-rudran/ryoku-hub-plus/hub-plus/bin/get-helper | bash
 ```
 
-Or from a clone:
+It downloads the helper from the latest release, checks it against the release's checksums and installs it. Run it as your normal user, without `sudo`. You can [read the script](bin/get-helper) first.
+
+To remove the helper:
 
 ```sh
-git clone https://github.com/dev-rudran/ryoku-hub-plus
-ryoku-hub-plus/bin/install-helper
+curl -fsSL https://raw.githubusercontent.com/dev-rudran/ryoku-hub-plus/hub-plus/bin/get-helper | bash -s -- --remove
 ```
 
-Run it as your normal user, without `sudo`. To remove it, run `bin/install-helper --remove`.
+From a clone, run `bin/install-helper`, or `bin/install-helper --remove`.
 
 It doesn't change Ryoku or get in the way of its updates:
 
