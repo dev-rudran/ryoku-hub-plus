@@ -69,6 +69,7 @@ class HubModel(app: Application, saved: SavedStateHandle) : AndroidViewModel(app
     private var deskTool: Page? = null
     private var binderOrigin = Page.Home
     private var systemOrigin = Page.Remote
+    internal val power = dev.ryoku.hub.power.PowerController(viewModelScope,client)
     internal val system = dev.ryoku.hub.system.SystemController(viewModelScope,client)
 
     override fun kit(event: KitEvent) = tools.dispatch(event)
@@ -117,6 +118,7 @@ class HubModel(app: Application, saved: SavedStateHandle) : AndroidViewModel(app
             (state.page == Page.Trackpad || (state.page == Page.Viewer && d.screen)))
         // A dropped status check is brief. Keep the readings unless the page or computer changes.
         system.update(peer,foreground && state.page == Page.System)
+        power.update(peer,foreground && state.page == Page.Power)
         if (d == null) updater.update(null,null)
         library.update(peer,foreground && state.page == Page.RyoTunes && state.desktop != null,
             state.desktop?.music == true,locked = state.desktop?.locked == true)

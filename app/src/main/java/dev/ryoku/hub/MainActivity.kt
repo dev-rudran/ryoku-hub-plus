@@ -97,6 +97,7 @@ class MainActivity : ComponentActivity() {
             override val desk = dev.ryoku.hub.desk.AndroidDesk(this@MainActivity,model)
             override val wallpapers: Wallpapers get() = model.wallpapers
             override val system: SystemMonitor get() = model.system
+            override val power: PowerControl get() = model.power
             override val canAim: Boolean get() = gyro.available
             override fun aim(active: Boolean) = if (active) gyro.start() else gyro.stop()
             override fun openSharedMusic() {

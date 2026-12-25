@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Desktop side of Hub+: wallpaper picker, card revisions, RyoTunes remote and system monitor.
+"""Desktop side of Hub+: wallpaper picker, card revisions, RyoTunes remote, system monitor and power.
 
 systemd starts this on the first request to port 47620 and it exits when idle.
 It reads Ryoku's pairing record to check the phone and never writes to it.
@@ -65,9 +65,10 @@ def pairing(header):
     except (OSError, ValueError):
         raise Refused(503, "Phone sharing is unavailable on this computer.")
     found = hashlib.sha256(token.encode()).hexdigest()
-    if len(token) != 43 or not any(hmac.compare_digest(found, key) for key in state.get("keys", {}).values()):
+    phone = next((id for id, key in state.get("keys", {}).items() if hmac.compare_digest(found, key)), None)
+    if len(token) != 43 or phone is None:
         raise Refused(401, "Pair this phone again")
-    return state
+    return state, phone
 
 
 def unlocked():
@@ -662,6 +663,74 @@ class Monitor:
 MONITOR = Monitor()
 
 
+# Power. The shutdown timer belongs to systemd, so it fires without this helper or the phone.
+
+SHUTDOWN = "hubplus-shutdown"
+POWER = {
+    # Ryoku refuses a plain suspend. This is its own route, which locks the screen first.
+    "sleep": ["ryoku-shell", "suspend"],
+    "restart": ["systemctl", "reboot"],
+    "shutdown": ["systemctl", "poweroff"],
+}
+
+
+def quiet(*command, timeout=10):
+    try:
+        return subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def notify(title, text):
+    quiet("notify-send", "-a", "Ryoku Hub+", title, text, timeout=3)
+
+
+def shutdown_left():
+    """Seconds until the timer fires, or -1. Its clock stops while the computer sleeps."""
+    unit = "/org/freedesktop/systemd1/unit/" + re.sub(r"[^A-Za-z0-9]", lambda m: f"_{ord(m[0]):02x}", SHUTDOWN + ".timer")
+    done = quiet("busctl", "--user", "get-property", "org.freedesktop.systemd1", unit,
+                 "org.freedesktop.systemd1.Timer", "NextElapseUSecMonotonic")
+    words = done.stdout.split() if done and done.returncode == 0 else []
+    if len(words) != 2 or not words[1].isdigit() or int(words[1]) in (0, 2 ** 64 - 1):
+        return -1
+    left = int(words[1]) / 1e6 - time.monotonic()
+    return round(left) if left > 0 else -1
+
+
+def stop_timer():
+    quiet("systemctl", "--user", "stop", SHUTDOWN + ".timer")
+    quiet("systemctl", "--user", "reset-failed", SHUTDOWN + ".timer", SHUTDOWN + ".service")
+
+
+def power(body):
+    action = body.get("action")
+    if action == "timer":
+        minutes = body.get("minutes")
+        if type(minutes) is not int or not 1 <= minutes <= 720:
+            raise Refused(400, "Choose a time up to 12 hours.")
+        stop_timer()
+        done = quiet("systemd-run", "--user", "--quiet", "--unit=" + SHUTDOWN, f"--on-active={minutes}min",
+                     "--timer-property=AccuracySec=1s", "systemctl", "poweroff")
+        if done is None or done.returncode or shutdown_left() < 0:
+            raise Refused(503, "Couldn't set the shutdown timer.")
+        notify("Shutdown timer", "Shutting down at " + time.strftime("%H:%M", time.localtime(time.time() + minutes * 60)))
+    elif action == "cancel":
+        stop_timer()
+        if shutdown_left() >= 0:
+            raise Refused(503, "Couldn't cancel the shutdown timer.")
+        notify("Shutdown timer", "Cancelled")
+    elif action in POWER:
+        if action == "sleep":
+            ready = quiet("ryoku-shell", "sleep-ready")
+            if ready is None or ready.returncode or ready.stdout.startswith("err"):
+                raise Refused(503, "Your computer can't sleep right now.")
+        # Answer first. The connection goes down with the computer.
+        threading.Timer(.8, quiet, POWER[action], {"timeout": 60}).start()
+    else:
+        raise Refused(400, "Unknown power action")
+    return {"left": shutdown_left()}
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     timeout = 20
@@ -681,12 +750,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
-    def allow(self, *switches):
-        state = pairing(self.headers.get("Authorization", ""))
+    def allow(self, *switches, locked=False):
+        state, phone = pairing(self.headers.get("Authorization", ""))
         if not all(state.get(name) for name in switches):
             raise Refused(403, "Sharing is off for this feature")
         if not unlocked():
-            raise Refused(403, "Unlock your desktop first")
+            if not locked:
+                raise Refused(403, "Unlock your desktop first")
+            # Ryoku's own switch, set for each phone.
+            if not any(row.get("id") == phone and row.get("lockedControls") is True for row in state.get("devices") or []):
+                raise Refused(403, "Your computer is locked. Unlock it, or turn on Allow controls while locked "
+                                   "for this phone in Super + K → Phone.")
 
     def body(self):
         size = self.headers.get("Content-Length", "")
@@ -737,6 +811,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             case ("POST", "system/end"):
                 self.allow("controls")
                 return MONITOR.end(body)
+            case ("GET", "power"):
+                self.allow("controls", locked=True)
+                return {"left": shutdown_left()}
+            case ("POST", "power"):
+                self.allow("controls", locked=True)
+                return power(body)
         raise Refused(404, "Not found")
 
     def handle_request(self):

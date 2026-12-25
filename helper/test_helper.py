@@ -8,6 +8,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import shutil
 import socket
 import ssl
 import subprocess
@@ -42,7 +43,17 @@ class HelperTest(unittest.TestCase):
                        check=True, capture_output=True)
         (root / "mobile/identity.pem").write_text((root / "c").read_text() + (root / "k").read_text())
         cls.share()
-        cls.tool("ryoku-shell", f"cat {root}/lock")
+        # Nothing here may reach the real power commands: every one of them is replaced.
+        cls.tool("ryoku-shell", f'case "$1" in lock) cat {root}/lock;; sleep-ready) exit $(cat {root}/guard);; '
+                                f'*) echo "ryoku-shell $*" >> {root}/power;; esac')
+        cls.tool("systemctl", f'echo "systemctl $*" >> {root}/power; case "$*" in *" stop "*) rm -f {root}/timer;; esac')
+        cls.tool("systemd-run", f'echo "systemd-run $*" >> {root}/power; '
+                                f"awk '{{print int(($1 + 2700) * 1000000)}}' /proc/uptime > {root}/timer")
+        cls.tool("busctl", f'[ -f {root}/timer ] && echo "t $(cat {root}/timer)" || echo "t 18446744073709551615"')
+        cls.tool("notify-send", "true")
+        (root / "guard").write_text("0")
+        for name in ("systemctl", "systemd-run", "busctl", "ryoku-shell", "notify-send"):
+            assert shutil.which(name, path=f"{root}/bin") == str(root / "bin" / name)
         cls.tool("ryogami", f'printf "%s\\n" "$@" > {root}/applied; echo ok')
         (root / "lock").write_text("unlocked\n")
         cls.walls("one.webp", "two.mp4")
@@ -200,6 +211,49 @@ class HelperTest(unittest.TestCase):
         self.assertIn("system", reply["error"])
         for body in ({}, {"processes": []}, {"processes": [["1", start]]}, {"processes": [[1]]}, {"processes": "all"}):
             self.assertEqual(400, self.ask("system/end", body)[0])
+
+    def power(self, **body):
+        (self.root / "power").write_text("")
+        code, reply = self.ask("power", body)
+        time.sleep(1.2)
+        return code, reply, (self.root / "power").read_text().splitlines()
+
+    def test_power_actions(self):
+        self.assertEqual((200, ["ryoku-shell suspend"]), self.power(action="sleep")[::2])
+        self.assertEqual((200, ["systemctl reboot"]), self.power(action="restart")[::2])
+        self.assertEqual((200, ["systemctl poweroff"]), self.power(action="shutdown")[::2])
+        (self.root / "guard").write_text("1")
+        self.assertEqual((503, []), self.power(action="sleep")[::2])
+        (self.root / "guard").write_text("0")
+        self.assertEqual((400, []), self.power(action="halt")[::2])
+        self.share(controls=False)
+        self.assertEqual((403, []), self.power(action="shutdown")[::2])
+        self.share()
+
+    def test_shutdown_timer(self):
+        self.assertEqual({"left": -1}, self.ask("power")[1])
+        code, reply, ran = self.power(action="timer", minutes=45)
+        self.assertEqual(200, code)
+        self.assertAlmostEqual(2700, reply["left"], delta=3)
+        self.assertIn("--on-active=45min", ran[-1])
+        self.assertTrue(ran[-1].endswith("systemctl poweroff"))
+        self.assertAlmostEqual(2699, self.ask("power")[1]["left"], delta=4)
+        self.assertEqual({"left": -1}, self.power(action="cancel")[1])
+        for minutes in (0, -5, 721, "45", 1.5, True, None):
+            self.assertEqual((400, []), self.power(action="timer", minutes=minutes)[::2])
+
+    def test_power_while_locked(self):
+        (self.root / "lock").write_text("locked\n")
+        try:
+            for grant in (None, "yes", False):
+                self.share(devices=[{"id": "a" * 32, "lockedControls": grant}, {"id": "b" * 32, "lockedControls": True}])
+                self.assertEqual((403, []), self.power(action="shutdown")[::2])
+            self.share(devices=[{"id": "a" * 32, "lockedControls": True}])
+            self.assertEqual((200, ["systemctl poweroff"]), self.power(action="shutdown")[::2])
+            self.assertEqual(403, self.ask("system")[0], "Only power works while locked")
+        finally:
+            (self.root / "lock").write_text("unlocked\n")
+            self.share()
 
     def test_public_search_rows(self):
         loader = importlib.machinery.SourceFileLoader("helper", str(HERE / "hubplus-helper"))

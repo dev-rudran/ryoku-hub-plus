@@ -92,6 +92,10 @@ private fun DesktopScene(s: HubState, a: Actions, scroll: ScrollState) {
             0f to Ink.copy(.78f), .26f to Ink.copy(.44f), .39f to if (inline) Color.Transparent else Ink.copy(.2f),
             (if (inline) .76f else .56f) to Ink.copy(.7f),
             1f to if (s.night) colors.background else Ink.copy(.9f))))
+        // Everything above and beside the name that isn't a button opens the wallpaper.
+        if (image != null) Box(Modifier.matchParentSize()
+            .clickable(role = Role.Button, onClickLabel = "View wallpaper") { expand = true }
+            .semantics { contentDescription = "Desktop wallpaper" })
         Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 22.dp)
             .padding(top = 12.dp, bottom = 22.dp)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp),
@@ -102,9 +106,9 @@ private fun DesktopScene(s: HubState, a: Actions, scroll: ScrollState) {
                         tint = if (d.battery <= 15) Sun else Ivory)
                     Text("${d.battery}%", color = Ivory, style = type.labelLarge.copy(shadow = shade))
                 }
-                if (image != null && !largeText) IconButton({ expand = true },
+                if (d != null) IconButton({ a.open(Page.Power) },
                     Modifier.size(48.dp).background(Ink.copy(.55f), form.action)) {
-                    Icon(icons.OpenInFull, "View wallpaper", tint = Ivory, modifier = Modifier.size(21.dp))
+                    Icon(icons.PowerSettingsNew, "Power", tint = Ivory, modifier = Modifier.size(23.dp))
                 }
                 IconButton({ a.open(Page.Settings) },Modifier.size(48.dp).background(Ink.copy(.55f),form.action)) {
                     BadgedBox(badge = { if (s.release.offer != null) Badge(containerColor = colors.primary) }) {
@@ -117,7 +121,7 @@ private fun DesktopScene(s: HubState, a: Actions, scroll: ScrollState) {
                 translationY = (1f - opening.value) * 14.dp.toPx()
                 alpha = opening.value
             }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Column(Modifier.weight(1f).heightIn(min = 56.dp).clip(form.panel)
+                Box(Modifier.weight(1f)) { Column(Modifier.heightIn(min = 56.dp).clip(form.panel)
                     .clickable(role = Role.Button, onClickLabel = "Choose computer") {
                         if (s.selected == null) a.open(Page.Pair) else choose = true
                     }) {
@@ -140,7 +144,7 @@ private fun DesktopScene(s: HubState, a: Actions, scroll: ScrollState) {
                             else -> "Connecting…"
                         }, color = Ivory, style = type.bodyMedium.copy(shadow = shade))
                     }
-                }
+                } }
                 if (inline && d?.files == true) {
                     Box(Modifier.width(161.dp)) {
                         Action("Send files", icons.UploadFile, enabled = s.progress == null, onClick = a::pickFiles)
@@ -151,6 +155,10 @@ private fun DesktopScene(s: HubState, a: Actions, scroll: ScrollState) {
                 Spacer(Modifier.height(16.dp))
                 Action("Send files", icons.UploadFile, enabled = s.progress == null, onClick = a::pickFiles)
             }
+        }
+        if (image != null) Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 64.dp, end = 5.dp)
+            .height(gap + if (inline) 0.dp else 46.dp), contentAlignment = Alignment.Center) {
+            EdgeHint("Tap for wallpapers", type.labelLarge.copy(shadow = shade))
         }
     }
     if (choose) Dialog({ choose = false }) {

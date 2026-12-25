@@ -2,7 +2,7 @@ package dev.ryoku.hub.ui
 
 import androidx.compose.ui.graphics.ImageBitmap
 
-enum class Page { Welcome, Appearance, Pair, Scan, Home, Files, Remote, Kit, Settings, About, Network, Trackpad, Mirror, System, Desk, Viewer, Binder, Ryoni, RyoTunes }
+enum class Page { Welcome, Appearance, Pair, Scan, Home, Files, Remote, Kit, Settings, About, Network, Trackpad, Mirror, System, Power, Desk, Viewer, Binder, Ryoni, RyoTunes }
 enum class Design { Material, Lithic, Adwaita, Fluent }
 data class CaptureRequest(val id: String, val folder: String)
 data class PhotoPreview(val folder: String, val image: ImageBitmap)
@@ -80,6 +80,7 @@ interface Actions : HubActions {
     val desk: DeskActions
     val wallpapers: Wallpapers
     val system: SystemMonitor
+    val power: PowerControl
     val canAim: Boolean
     fun aim(active: Boolean)
     fun connection(enable: Boolean)
