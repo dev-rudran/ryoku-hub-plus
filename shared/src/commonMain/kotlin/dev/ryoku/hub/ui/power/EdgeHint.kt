@@ -21,7 +21,7 @@ internal fun EdgeHint(text: String, style: TextStyle, modifier: Modifier = Modif
     val level = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         delay(700)
-        level.animateTo(1f, tween(500))
+        level.animateTo(.6f, tween(500))
         delay(3500)
         level.animateTo(0f, tween(900))
         hinted = true

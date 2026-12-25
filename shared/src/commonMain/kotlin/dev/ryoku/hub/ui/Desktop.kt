@@ -158,7 +158,7 @@ private fun DesktopScene(s: HubState, a: Actions, scroll: ScrollState) {
         }
         if (image != null) Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 64.dp, end = 5.dp)
             .height(gap + if (inline) 0.dp else 46.dp), contentAlignment = Alignment.Center) {
-            EdgeHint("Tap for wallpapers", type.labelLarge.copy(shadow = shade))
+            EdgeHint("Tap for wallpapers", type.labelLarge.copy(fontSize = 11.sp, shadow = shade))
         }
     }
     if (choose) Dialog({ choose = false }) {
