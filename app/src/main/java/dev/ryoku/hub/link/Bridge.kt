@@ -71,6 +71,7 @@ internal class Bridge(val host: String, private val port: Int, pin: String, priv
             connectTimeout = if (path == "status") 2300 else 5000
             readTimeout = when {
                 path == "status" -> 8000
+                path == "downloads/read" -> 45000
                 path == "desk/commands" || path.startsWith("ryoni/") -> 65000
                 else -> 15000
             }

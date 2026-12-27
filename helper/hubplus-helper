@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Desktop side of Hub+: wallpaper picker, card revisions, RyoTunes remote, system monitor and power.
+"""Desktop side of Hub+: wallpaper picker, card revisions, RyoTunes remote, system monitor, power and
+download choices.
 
 systemd starts this on the first request to port 47620 and it exits when idle.
 It reads Ryoku's pairing record to check the phone and never writes to it.
@@ -731,6 +732,107 @@ def power(body):
     return {"left": shutdown_left()}
 
 
+# Downloads. Ryoku's phone service passes on only a link. Ryoget itself also takes a quality, so ask
+# it directly.
+
+def ryoget(method, params, timeout=8):
+    path = pathlib.Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "ryoget.sock"
+    try:
+        with socket.socket(socket.AF_UNIX) as link:
+            link.settimeout(timeout)
+            try:
+                link.connect(str(path))
+            except OSError:
+                quiet("ryoget", "ensure", timeout=6)
+                link.connect(str(path))
+            link.sendall(json.dumps({"id": 1, "method": method, "params": params}).encode() + b"\n")
+            with link.makefile("rb") as lines:
+                reply = {}
+                while reply.get("id") != 1:
+                    reply = json.loads(lines.readline(16 << 20))
+    except TimeoutError:
+        raise Refused(504, "Reading that link took too long.")
+    except (OSError, ValueError):
+        raise Refused(503, "Open Downloads in Super + K on your computer and try again.")
+    if reply.get("error"):
+        raise Refused(502, str(reply["error"].get("message") or "Ryoget couldn't read that link.")[:160])
+    return reply.get("result") or {}
+
+
+def public_link(link):
+    """The same rule Ryoku has for links from a phone: public HTTPS, nothing inside the network."""
+    refused = Refused(400, "Use a public HTTPS link that your computer can reach.")
+    if not isinstance(link, str) or not 0 < len(link) <= 4096 or "\\" in link or re.search(r"\s", link):
+        raise refused
+    try:
+        url = urllib.parse.urlsplit(link)
+        host, port = (url.hostname or "").rstrip("."), url.port
+        if (url.scheme != "https" or url.username is not None or port not in (None, 443) or "." not in host
+                or host.endswith((".local", ".localhost", ".ts.net"))):
+            raise refused
+        found = {row[4][0] for row in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)}
+        addresses = [ipaddress.ip_address(address.partition("%")[0]) for address in found]
+    except (OSError, ValueError):
+        raise refused
+    addresses = [getattr(address, "ipv4_mapped", None) or address for address in addresses]
+    if not addresses or not all(address.is_global and not address.is_multicast for address in addresses):
+        raise refused
+    return link
+
+
+def link_choices(found, limit):
+    """What the Downloads card in Super+K offers, with every quality instead of the top three."""
+    videos, sound = {}, None
+    formats = found.get("formats") or []
+    for row in formats:
+        if row.get("kind") == "audio":
+            sound = sound or row
+        else:
+            videos.setdefault(row.get("label") or "", row)
+
+    def tall(row):
+        digits = re.match(r"\d+", row.get("label") or "")
+        return int(digits[0]) if digits else int(row.get("height") or 0)
+
+    def size(row):
+        picture = int(row.get("size") or 0)
+        return picture + heard if picture > 0 else -1
+
+    heard = max(0, int(sound.get("size") or 0)) if sound else 0
+    videos = sorted(videos.values(), key=tall, reverse=True)
+    choices = []
+    if videos:
+        best = next((row for row in formats if row.get("kind") != "audio" and row["id"] == found.get("defaultFormat")), None) \
+            or next((row for row in videos if not limit or tall(row) <= limit), videos[-1])
+        choices.append({"kind": "best", "label": best.get("label") or "", "format": "", "size": size(best)})
+        choices += [{"kind": "video", "label": row.get("label") or "", "format": str(row["id"]), "size": size(row)}
+                    for row in videos[:20]]
+    if sound:
+        choices.append({"kind": "audio", "label": sound.get("ext") or "", "format": "", "size": heard or -1})
+    return choices
+
+
+def read_link(body):
+    found = ryoget("resolve", {"url": public_link(body.get("url"))}, timeout=40)
+    quality = re.match(r"\d+", str(ryoget("settings.get", {}).get("videoQuality") or ""))
+    return {"title": str(found.get("title") or "")[:300], "author": str(found.get("author") or "")[:200],
+            "seconds": int(found.get("duration") or 0),
+            "choices": link_choices(found, int(quality[0]) if quality else 0)}
+
+
+def add_link(body):
+    kind, choice = body.get("kind"), body.get("format") or ""
+    if kind not in ("best", "video", "audio") or not isinstance(choice, str) or len(choice) > 200 \
+            or (kind == "video") != bool(choice):
+        raise Refused(400, "Choose one of the qualities listed.")
+    params = {"url": public_link(body.get("url")), "mode": "audio" if kind == "audio" else "auto",
+              "title": str(body.get("title") or "")[:300]}
+    if choice:
+        params["format"] = choice
+    ryoget("add", params)
+    return {}
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     timeout = 20
@@ -817,6 +919,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             case ("POST", "power"):
                 self.allow("controls", locked=True)
                 return power(body)
+            case ("POST", "downloads/read"):
+                self.allow("downloads")
+                return read_link(body)
+            case ("POST", "downloads"):
+                self.allow("downloads")
+                return add_link(body)
         raise Refused(404, "Not found")
 
     def handle_request(self):

@@ -26,10 +26,12 @@ internal fun DownloadQueue(s: HubState, a: Actions) {
     val url = k.url.trim()
     val tooLong = url.encodeToByteArray().size > 4096
     val canSend = url.startsWith("https://",ignoreCase = true) && !tooLong && url.none { it.isWhitespace() }
-    var confirm by remember(url) { mutableStateOf(false) }
-    if (confirm) Confirm("Download on your computer?",if (url.length > 160) url.take(159) + "…" else url,"Download",{ confirm = false },enabled && canSend) {
-        focus.clearFocus()
-        a.kit(KitEvent.Queue)
+    val options = k.options
+    if (options != null) {
+        val close = { a.kit(KitEvent.Dismiss) }
+        if (options.choices.isNotEmpty()) QualityChoice(options,close,enabled && canSend) { a.kit(KitEvent.Queue(it)) }
+        else Confirm("Download on your computer?",listOfNotNull(if (url.length > 160) url.take(159) + "…" else url,options.note)
+            .joinToString("\n\n"),"Download",close,enabled && canSend) { a.kit(KitEvent.Queue()) }
     }
     LazyColumn(Modifier.fillMaxSize(),contentPadding = PaddingValues(top = 8.dp,bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -38,12 +40,15 @@ internal fun DownloadQueue(s: HubState, a: Actions) {
                 singleLine = true, shape = form.panel, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 label = { Text("Download link") }, placeholder = { Text("https://") },
                 trailingIcon = {
-                    IconButton({ confirm = true },enabled = enabled && canSend) {
+                    if (k.reading) CircularProgressIndicator(Modifier.size(22.dp),strokeWidth = 2.dp)
+                    else IconButton({ focus.clearFocus(); a.kit(KitEvent.Read) },enabled = enabled && canSend) {
                         Icon(icons.Download,"Download on computer")
                     }
                 })
             if (k.url.isNotBlank() && !canSend) Text(if (tooLong) "That link is too long." else "Paste one public HTTPS link.",style = type.bodySmall,
                 color = colors.onSurfaceVariant,modifier = Modifier.padding(top = 8.dp))
+            else if (k.reading) Text("Reading the link…",style = type.bodySmall,color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp))
         }
         if (k.pending || k.loading) item("progress") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
         k.error?.let { error -> item("error") { KitError(error,a) } }

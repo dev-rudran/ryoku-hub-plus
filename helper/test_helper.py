@@ -65,6 +65,11 @@ class HelperTest(unittest.TestCase):
         cls.fake.bind(str(root / "run/ryotunes/ryotunesd.sock"))
         cls.fake.listen()
         threading.Thread(target=cls.serve_tunes, daemon=True).start()
+        cls.asked = []
+        cls.getter = socket.socket(socket.AF_UNIX)
+        cls.getter.bind(str(root / "run/ryoget.sock"))
+        cls.getter.listen()
+        threading.Thread(target=cls.serve_ryoget, daemon=True).start()
         with socket.create_server(("127.0.0.1", 0)) as probe:
             cls.port = probe.getsockname()[1]
         env = {**os.environ, "RYOKU_MOBILE_STATE_DIR": str(root / "mobile"), "XDG_CONFIG_HOME": str(root / "config"),
@@ -80,6 +85,7 @@ class HelperTest(unittest.TestCase):
         cls.proc.terminate()
         cls.proc.wait()
         cls.fake.close()
+        cls.getter.close()
         cls.dir.cleanup()
 
     @classmethod
@@ -91,7 +97,7 @@ class HelperTest(unittest.TestCase):
     @classmethod
     def share(cls, **off):
         state = {"keys": {"a" * 32: hashlib.sha256(TOKEN.encode()).hexdigest()},
-                 "controls": True, "preview": True, "music": True, "binder": True, **off}
+                 "controls": True, "preview": True, "music": True, "binder": True, "downloads": True, **off}
         (cls.root / "mobile/state.json").write_text(json.dumps(state))
 
     @classmethod
@@ -120,6 +126,28 @@ class HelperTest(unittest.TestCase):
                          "thumbnail": "https://evil.example/x"}, {"video_id": "LOCAL:/etc/passwd", "title": "no"}]
                 result = {"search_page": {"items": rows, "continuation": "tok"},
                           "get_queue": {"items": rows, "currentIndex": 0}}.get(request["method"])
+                link.sendall(json.dumps({"id": 1, "result": result}).encode() + b"\n")
+
+    FORMATS = [("9", "video", "720p60", 300), ("315", "video", "2160p60", 900), ("401", "video", "2160p60", 500),
+               ("400", "video", "1440p", 0), ("140", "audio", "129 kbps", 10), ("251", "audio", "128 kbps", 9)]
+
+    @classmethod
+    def serve_ryoget(cls):
+        while True:
+            try:
+                link, _ = cls.getter.accept()
+            except OSError:
+                return
+            with link, link.makefile("rb") as lines:
+                request = json.loads(lines.readline())
+                cls.asked.append((request["method"], request["params"]))
+                link.sendall(b'{"event":"stats","data":{}}\n')
+                if "private" in request["params"].get("url", ""):
+                    link.sendall(b'{"id":1,"error":{"code":"private","message":"This video is private."}}\n')
+                    continue
+                result = {"resolve": {"title": "Clip", "author": "Me", "duration": 61.5, "formats": [
+                              {"id": i, "kind": k, "label": l, "size": s, "ext": "m4a"} for i, k, l, s in cls.FORMATS]},
+                          "settings.get": {"videoQuality": "1440"}, "add": {"id": "job1"}}[request["method"]]
                 link.sendall(json.dumps({"id": 1, "result": result}).encode() + b"\n")
 
     def ask(self, path, body=None, token=TOKEN, headers=None):
@@ -254,6 +282,38 @@ class HelperTest(unittest.TestCase):
         finally:
             (self.root / "lock").write_text("unlocked\n")
             self.share()
+
+    LINK = "https://1.1.1.1/watch"  # An address, so the test needs no name lookup.
+
+    def test_reading_a_link(self):
+        code, found = self.ask("downloads/read", {"url": self.LINK})
+        self.assertEqual((200, "Clip", 61), (code, found["title"], found["seconds"]))
+        self.assertEqual([("best", "1440p", "", -1), ("video", "2160p60", "315", 910), ("video", "1440p", "400", -1),
+                          ("video", "720p60", "9", 310), ("audio", "m4a", "", 10)],
+                         [(c["kind"], c["label"], c["format"], c["size"]) for c in found["choices"]])
+        code, reply = self.ask("downloads/read", {"url": self.LINK + "/private"})
+        self.assertEqual((502, "This video is private."), (code, reply["error"]))
+        count = len(self.asked)
+        for link in ("http://1.1.1.1/x", "https://127.0.0.1/", "https://192.168.1.4/x", "https://100.64.0.1/", "https://[::1]/",
+                     "https://[::ffff:10.0.0.1]/", "https://u:p@1.1.1.1/", "https://1.1.1.1:8443/", "https://localhost/",
+                     "https://pc.local/", "file:///etc/passwd", "https://1.1.1.1/a b", "https://1.1.1.1:x/", "", None, 5):
+            for path in ("downloads/read", "downloads"):
+                self.assertEqual(400, self.ask(path, {"url": link, "kind": "audio"})[0], link)
+        self.assertEqual(count, len(self.asked), "Refused links never reach Ryoget")
+
+    def test_a_chosen_quality(self):
+        self.assertEqual(200, self.ask("downloads", {"url": self.LINK, "kind": "video", "format": "315", "title": "Clip"})[0])
+        self.assertEqual(("add", {"url": self.LINK, "mode": "auto", "title": "Clip", "format": "315"}), self.asked[-1])
+        self.assertEqual(200, self.ask("downloads", {"url": self.LINK, "kind": "audio"})[0])
+        self.assertEqual("audio", self.asked[-1][1]["mode"])
+        for body in ({"kind": "video"}, {"kind": "audio", "format": "9"}, {"kind": "mute"}, {"kind": "video", "format": 9}, {}):
+            self.assertEqual(400, self.ask("downloads", {"url": self.LINK, **body})[0])
+
+    def test_downloads_need_their_switch(self):
+        self.share(downloads=False)
+        self.assertEqual(403, self.ask("downloads/read", {"url": self.LINK})[0])
+        self.assertEqual(403, self.ask("downloads", {"url": self.LINK, "kind": "audio"})[0])
+        self.share()
 
     def test_public_search_rows(self):
         loader = importlib.machinery.SourceFileLoader("helper", str(HERE / "hubplus-helper"))

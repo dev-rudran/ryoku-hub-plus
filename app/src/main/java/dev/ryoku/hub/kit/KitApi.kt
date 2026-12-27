@@ -8,6 +8,22 @@ import org.json.JSONObject
 
 private val handle = Regex("[0-9a-f]{32}")
 
+internal fun JSONObject.options(): LinkOptions {
+    val rows = getJSONArray("choices")
+    val choices = List(rows.length()) { i ->
+        val row = rows.getJSONObject(i)
+        val kind = when (row.getString("kind")) { "video" -> LinkKind.Video; "audio" -> LinkKind.Audio; else -> LinkKind.Best }
+        LinkChoice(kind,row.optString("label"),row.optString("format"),row.optLong("size",-1))
+    }
+    val seconds = optInt("seconds")
+    val time = if (seconds <= 0) "" else if (seconds >= 3600)
+        "%d:%02d:%02d".format(seconds / 3600,seconds / 60 % 60,seconds % 60) else "%d:%02d".format(seconds / 60,seconds % 60)
+    return LinkOptions(optString("title"),listOf(optString("author"),time).filter { it.isNotBlank() }.joinToString(" · "),choices)
+}
+
+internal fun JSONObject.choice(choice: LinkChoice): JSONObject =
+    put("kind",choice.kind.name.lowercase()).put("format",choice.format)
+
 internal fun JSONObject.downloads(): List<Download> {
     val entries = getJSONArray("downloads")
     return List(entries.length()) { i ->
@@ -69,7 +85,7 @@ internal suspend fun Bridge.readKit(tab: KitTab, id: String?): KitState.() -> Ki
 
 internal suspend fun Bridge.submitKit(event: KitEvent, state: KitState) {
     when (event) {
-        KitEvent.Queue -> json("kit/downloads", JSONObject().put("url",state.url.trim()))
+        is KitEvent.Queue -> json("kit/downloads", JSONObject().put("url",state.url.trim()))
         is KitEvent.Pause -> {
             val job = event.job
             require(handle.matches(job.id))

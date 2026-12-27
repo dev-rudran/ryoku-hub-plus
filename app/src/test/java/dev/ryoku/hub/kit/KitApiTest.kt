@@ -3,6 +3,7 @@ package dev.ryoku.hub.kit
 import dev.ryoku.hub.ui.BotLine
 import dev.ryoku.hub.ui.Download
 import dev.ryoku.hub.ui.KitState
+import dev.ryoku.hub.ui.LinkKind
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -38,6 +39,16 @@ class KitApiTest {
         assertNull(read(thread,name="../Music.apk").file)
         assertNull(read(thread,size=-1).file)
         assertNull(read(thread,size=536870913).file)
+    }
+
+    @Test fun linkOptionsKeepTheirOrderAndUnknownSizes() {
+        val found = JSONObject("""{"title":"Clip","author":"Me","seconds":3725,"choices":[
+            {"kind":"best","label":"2160p60","format":"","size":-1},
+            {"kind":"video","label":"720p","format":"9","size":310},{"kind":"audio","label":"m4a","format":"","size":10}]}""").options()
+        assertEquals("Me · 1:02:05",found.detail)
+        assertEquals(listOf(LinkKind.Best,LinkKind.Video,LinkKind.Audio),found.choices.map { it.kind })
+        assertEquals(-1L,found.choices.first().size)
+        assertEquals("""{"kind":"video","format":"9"}""",JSONObject().choice(found.choices[1]).toString())
     }
 
     @Test fun traceFollowsTheCurrentQueueWithoutChangingTheLinkBeingTyped() {
