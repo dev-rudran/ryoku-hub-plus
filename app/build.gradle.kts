@@ -18,8 +18,8 @@ android {
         applicationId = "dev.rudran.ryokuhub"
         minSdk = 29
         targetSdk = 36
-        versionCode = 70
-        versionName = "0.34.11"
+        versionCode = 71
+        versionName = "0.34.12"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

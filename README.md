@@ -34,6 +34,10 @@ This is an unofficial build. The original app and its design belong to the Ryoku
 - Rows with a lock can't be ended from the phone. They belong to the system or keep your desktop running.
 - The desktop RyoManager doesn't open for this. The helper takes readings only while the page is on screen.
 
+**Download quality**
+- Paste a link in **Kit** and tap the download icon to choose a quality or audio only, like the Downloads card in **Super+K**.
+- It works with YouTube and other sites Ryoku's downloader can read. Your computer still does the downloading.
+
 **Power page**
 - Tap the power icon on the home screen. **Sleep**, **Restart** and **Shut down** act only after you hold them until they fill.
 - Sleep locks the screen first, the way Ryoku does it.
@@ -55,7 +59,7 @@ Everything else works as it does in Ryoku Hub 0.34.8.
 
 ### The helper
 
-Ryoku's phone service can't list wallpapers, tell when a card changed, search RyoTunes, list processes or turn the computer off. A small helper adds that. The wallpaper picker, RyoManager, the power page and RyoTunes search, queue and downloads need it. The rest of the app works without it.
+Ryoku's phone service can't list wallpapers, tell when a card changed, search RyoTunes, list processes, turn the computer off or choose a download's quality. A small helper adds that. The wallpaper picker, RyoManager, the power page, download quality and RyoTunes search, queue and downloads need it. The rest of the app works without it.
 
 Install it on the computer with one command. Run the same command again to update it:
 
